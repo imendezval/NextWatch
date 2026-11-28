@@ -55,3 +55,35 @@ stages:
     metrics:
       - data/interim/candidate_ids_stats.json:
           cache: false
+
+  catalog:
+    cmd: >-
+      python -m apps.ingest.catalog
+      --version ${catalog.version}
+      --target-size ${catalog.target_size}
+      --min-runtime ${catalog.min_runtime}
+      --min-year ${catalog.year_from}
+      --min-votes ${catalog.min_votes}
+      --lang-groups-top-n ${catalog.lang_groups_top_n}
+      --stratify-alpha ${catalog.stratify_alpha}
+      --report docs/reports/catalog_${catalog.version}.md
+    deps:
+      - apps/ingest/catalog.py
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/interim/top_popular_ids.parquet
+    params:
+      - catalog.version
+      - catalog.target_size
+      - catalog.min_runtime
+      - catalog.year_from
+      - catalog.min_votes
+      - catalog.lang_groups_top_n
+      - catalog.stratify_alpha
+    outs:
+      - data/curated/catalog.parquet
+      - docs/reports/catalog_${catalog.version}.md:
+          cache: false
+    metrics:
+      - data/curated/catalog_stats.json:
+          cache: false
