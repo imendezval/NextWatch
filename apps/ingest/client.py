@@ -126,22 +126,22 @@ class TMDBClient:
             time.sleep(delay)
             attempt += 1
 
-    def discover_movies(self, page: int = 1) -> dict[str, Any]:
+    def discover_movies(self, page: int = 1, language: str = "en-US") -> dict[str, Any]:
         return self.get(
             "/discover/movie",
             params={
                 "page": page,
                 "sort_by": "popularity.desc",
                 "include_adult": "false",
-                "language": "en-US",
+                "language": language,
             },
         )
 
-    def movie_details(self, movie_id: int) -> dict[str, Any]:
+    def movie_details(self, movie_id: int, language: str = "en-US") -> dict[str, Any]:
         return self.get(
             f"/movie/{movie_id}",
             params={
-                "language": "en-US",
+                "language": language,
                 "append_to_response": "credits,keywords",
             },
         )
