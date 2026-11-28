@@ -3,6 +3,11 @@ from __future__ import annotations
 from typing import Any
 
 
+def zero_to_none(value: Any) -> Any:
+    """TMDB uses 0 for an unknown budget or revenue."""
+    return None if value == 0 else value
+
+
 def normalize_movie(movie: dict[str, Any]) -> dict[str, Any]:
     return {
         "movie_id": movie.get("id"),
@@ -11,8 +16,8 @@ def normalize_movie(movie: dict[str, Any]) -> dict[str, Any]:
         "overview": movie.get("overview"),
         "release_date": movie.get("release_date") or None,
         "runtime": movie.get("runtime"),
-        "budget": movie.get("budget"),
-        "revenue": movie.get("revenue"),
+        "budget": zero_to_none(movie.get("budget")),
+        "revenue": zero_to_none(movie.get("revenue")),
         "popularity": movie.get("popularity"),
         "vote_average": movie.get("vote_average"),
         "vote_count": movie.get("vote_count"),
