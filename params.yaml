@@ -2,3 +2,14 @@ ingest:
   pages: 1
   rate_per_sec: 10
   language: en-US
+
+catalog:
+  source: discover_year   # fallback: files.tmdb.org export is blocked here
+  year_from: 1920
+  year_to: 2026
+  pages_per_year: 25      # 20 films/page -> at most 500 per year
+  min_votes: 20           # data-quality floor, not a quality judgement
+  pop_floor: 0.0          # junk is already removed by min_votes
+  top_popular_pages: 500
+  rate_per_sec: 10
+  language: en-US

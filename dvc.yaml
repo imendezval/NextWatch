@@ -24,3 +24,34 @@ stages:
       - apps/ingest/schemas.py
     outs:
       - data/curated
+
+  catalog_ids:
+    cmd: >-
+      python -m apps.ingest.catalog_ids
+      --year-from ${catalog.year_from}
+      --year-to ${catalog.year_to}
+      --pages-per-year ${catalog.pages_per_year}
+      --min-votes ${catalog.min_votes}
+      --pop-floor ${catalog.pop_floor}
+      --top-popular-pages ${catalog.top_popular_pages}
+      --rate ${catalog.rate_per_sec}
+      --language ${catalog.language}
+      --out-dir data/interim
+    deps:
+      - apps/ingest/catalog_ids.py
+      - apps/ingest/client.py
+    params:
+      - catalog.year_from
+      - catalog.year_to
+      - catalog.pages_per_year
+      - catalog.min_votes
+      - catalog.pop_floor
+      - catalog.top_popular_pages
+      - catalog.rate_per_sec
+      - catalog.language
+    outs:
+      - data/interim/candidate_ids.parquet
+      - data/interim/top_popular_ids.parquet
+    metrics:
+      - data/interim/candidate_ids_stats.json:
+          cache: false
