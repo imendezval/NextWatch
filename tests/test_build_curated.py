@@ -5,8 +5,41 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pytest
 
-from apps.ingest.build_curated import build_curated, select_latest_files
+from apps.ingest.build_curated import (
+    CURATED_TABLES,
+    ROW_NORMALIZERS,
+    build_curated,
+    select_latest_files,
+    table_columns,
+)
+from apps.ingest.normalize import (
+    normalize_movie_cast,
+    normalize_movie_certifications,
+    normalize_movie_collection,
+    normalize_movie_companies,
+    normalize_movie_countries,
+    normalize_movie_crew,
+    normalize_movie_genres,
+    normalize_movie_keywords,
+    normalize_movie_languages,
+)
+from scripts.validate_curated import validate_curated
+
+FIXTURES = Path(__file__).parent / "fixtures" / "m1_4"
+
+NORMALIZERS = {
+    "movie_genres": normalize_movie_genres,
+    "movie_keywords": normalize_movie_keywords,
+    "movie_cast": normalize_movie_cast,
+    "movie_crew": normalize_movie_crew,
+    "movie_collection": normalize_movie_collection,
+    "movie_countries": normalize_movie_countries,
+    "movie_companies": normalize_movie_companies,
+    "movie_languages": normalize_movie_languages,
+    "movie_certifications": normalize_movie_certifications,
+}
 
 
 def write_raw(raw_dir: Path, ingest_date: str, movie: dict[str, Any]) -> Path:
@@ -73,3 +106,113 @@ def test_build_curated_keeps_latest_copy_per_movie(tmp_path: Path) -> None:
         (1, 53),
         (2, 18),
     ]
+
+
+def load_fixture(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def build_from_fixtures(
+    tmp_path: Path, extra: list[dict[str, Any]] | None = None
+) -> tuple[dict[str, int], Path, list[dict[str, Any]]]:
+    raw_dir = tmp_path / "raw"
+    out_dir = tmp_path / "curated"
+    movies = [
+        load_fixture("movie_full.json"),
+        load_fixture("movie_minimal.json"),
+        *(extra or []),
+    ]
+    for m in movies:
+        write_raw(raw_dir, "2026-11-28", m)
+    return build_curated(raw_dir, out_dir), out_dir, movies
+
+
+def test_curated_tables_has_all_eleven_unique_tables() -> None:
+    assert len(CURATED_TABLES) == 11
+    assert len(set(CURATED_TABLES)) == 11
+
+
+def test_build_curated_writes_all_tables_with_expected_counts(tmp_path: Path) -> None:
+    counts, out_dir, movies = build_from_fixtures(tmp_path)
+
+    assert set(counts) == set(CURATED_TABLES)
+    for table in CURATED_TABLES:
+        assert (out_dir / f"{table}.parquet").exists()
+        df = pd.read_parquet(out_dir / f"{table}.parquet")
+        assert list(df.columns) == table_columns(table)
+        assert len(df) == counts[table]
+
+    assert counts["movies"] == 2
+    for table, normalizer in NORMALIZERS.items():
+        expected = sum(len(normalizer(m)) for m in movies)
+        assert counts[table] == expected, table
+    assert counts["collections"] == 1
+    assert counts["movie_collection"] == 1
+
+
+def test_build_curated_dedupes_shared_collections(tmp_path: Path) -> None:
+    full = load_fixture("movie_full.json")
+    sibling = {**full, "id": 9100, "title": "Sequel"}
+
+    counts, out_dir, _ = build_from_fixtures(tmp_path, extra=[sibling])
+
+    assert counts["movies"] == 3
+    assert counts["movie_collection"] == 2
+    assert counts["collections"] == 1
+
+    link = pd.read_parquet(out_dir / "movie_collection.parquet")
+    collections = pd.read_parquet(out_dir / "collections.parquet")
+    assert set(link["collection_id"]) == set(collections["collection_id"])
+
+
+def test_minimal_movie_has_no_link_rows_but_files_exist(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    out_dir = tmp_path / "curated"
+    write_raw(raw_dir, "2026-11-28", load_fixture("movie_minimal.json"))
+
+    counts = build_curated(raw_dir, out_dir)
+
+    assert counts["movies"] == 1
+    for table in CURATED_TABLES:
+        if table == "movies":
+            continue
+        assert counts[table] == 0, table
+        df = pd.read_parquet(out_dir / f"{table}.parquet")
+        assert df.empty
+        assert list(df.columns) == table_columns(table)
+
+
+def test_build_curated_raises_on_orphan_link_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def bad_countries(movie: dict[str, Any]) -> list[dict[str, Any]]:
+        if movie.get("id") != load_fixture("movie_full.json")["id"]:
+            return []
+        return [{"movie_id": 424242, "iso_3166_1": "US", "name": "United States"}]
+
+    monkeypatch.setitem(ROW_NORMALIZERS, "movie_countries", bad_countries)
+
+    with pytest.raises(RuntimeError, match="movie_countries"):
+        build_from_fixtures(tmp_path)
+
+
+def test_validate_curated_passes_on_built_fixtures(tmp_path: Path) -> None:
+    counts, out_dir, _ = build_from_fixtures(tmp_path)
+
+    validated_counts, violations = validate_curated(out_dir)
+
+    assert validated_counts == counts
+    assert violations == []
+
+
+def test_validate_curated_reports_orphans(tmp_path: Path) -> None:
+    _, out_dir, _ = build_from_fixtures(tmp_path)
+    path = out_dir / "movie_companies.parquet"
+    companies = pd.read_parquet(path)
+    assert len(companies) > 0
+    companies.loc[0, "movie_id"] = 777777
+    companies.to_parquet(path, index=False)
+
+    _, violations = validate_curated(out_dir)
+
+    assert any("movie_companies" in v for v in violations)
