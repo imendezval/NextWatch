@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import Any
 
@@ -54,16 +55,36 @@ class TMDBClient:
         self.min_interval = 1.0 / rate_per_sec
         # Number of retries after the first attempt.
         self.max_retries = max_retries
-        self.session = session if session is not None else requests.Session()
-        self._last_request_start: float | None = None
+        # An injected session (tests) is shared; otherwise each thread lazily
+        # gets its own, since requests.Session is not safe for concurrent use.
+        self._injected_session = session
+        self._local = threading.local()
+        self._throttle_lock = threading.Lock()
+        self._next_slot: float | None = None
+
+    @property
+    def session(self) -> requests.Session:
+        if self._injected_session is not None:
+            return self._injected_session
+        session: requests.Session | None = getattr(self._local, "session", None)
+        if session is None:
+            session = requests.Session()
+            self._local.session = session
+        return session
 
     def _throttle(self) -> None:
-        """Enforce a minimum interval between request starts."""
-        if self._last_request_start is not None:
-            wait = self.min_interval - (time.monotonic() - self._last_request_start)
-            if wait > 0:
-                time.sleep(wait)
-        self._last_request_start = time.monotonic()
+        """Enforce a minimum interval between request starts, across threads.
+
+        The next start slot is reserved under the lock; the sleep happens
+        outside it so other threads can reserve their own later slots.
+        """
+        with self._throttle_lock:
+            now = time.monotonic()
+            start = now if self._next_slot is None else max(now, self._next_slot)
+            self._next_slot = start + self.min_interval
+            wait = start - now
+        if wait > 0:
+            time.sleep(wait)
 
     @staticmethod
     def _backoff(attempt: int) -> float:
@@ -142,6 +163,6 @@ class TMDBClient:
             f"/movie/{movie_id}",
             params={
                 "language": language,
-                "append_to_response": "credits,keywords",
+                "append_to_response": "credits,keywords,release_dates",
             },
         )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -213,3 +214,66 @@ def test_rate_limit_enforces_min_interval(monkeypatch: pytest.MonkeyPatch) -> No
     clock[0] += 0.04  # only 40 ms elapsed since the last request start
     client.get("/b")
     assert sleeps == [pytest.approx(0.06)]
+
+
+def test_movie_details_requests_credits_keywords_release_dates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, session, _ = make_client(monkeypatch, [make_response(json_body={"id": 5})])
+
+    assert client.movie_details(5, language="de-DE") == {"id": 5}
+
+    (url,), kwargs = session.get.call_args
+    assert url.endswith("/movie/5")
+    assert kwargs["params"] == {
+        "language": "de-DE",
+        "append_to_response": "credits,keywords,release_dates",
+    }
+
+
+def test_throttle_spaces_request_starts_across_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Frozen clock: every caller sees the same "now", so the wait each one is
+    # given is exactly its reserved slot offset. Slots must be distinct
+    # multiples of min_interval whatever the thread interleaving.
+    sleeps: list[float] = []
+    sleeps_lock = threading.Lock()
+
+    def record_sleep(seconds: float) -> None:
+        with sleeps_lock:
+            sleeps.append(seconds)
+
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(client_module.time, "sleep", record_sleep)
+    client = TMDBClient(rate_per_sec=10, session=MagicMock())
+
+    threads_n, calls_each = 8, 25
+
+    def worker() -> None:
+        for _ in range(calls_each):
+            client._throttle()
+
+    threads = [threading.Thread(target=worker) for _ in range(threads_n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    total = threads_n * calls_each
+    expected = [i * client.min_interval for i in range(1, total)]  # slot 0: no wait
+    assert sorted(sleeps) == pytest.approx(expected)
+
+
+def test_session_is_per_thread_unless_injected() -> None:
+    injected = MagicMock()
+    assert TMDBClient(session=injected).session is injected
+
+    client = TMDBClient()
+    main_session = client.session
+    assert client.session is main_session
+    seen: list[requests.Session] = []
+    t = threading.Thread(target=lambda: seen.append(client.session))
+    t.start()
+    t.join()
+    assert seen[0] is not main_session
