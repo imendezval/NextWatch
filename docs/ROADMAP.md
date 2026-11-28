@@ -551,17 +551,17 @@ Next step:
 
 | Milestone | Status | PR |
 |---|---|---|
-| M0.1 Docs and conventions | ☐ | |
-| M0.2 Secure TMDB client | ☐ | |
-| M0.3 Idempotent, resumable ingest | ☐ | |
-| M0.4 Curate deduplication fix | ☐ | |
-| M0.5 Tests, CI, pre-commit | ☐ | |
-| M0.6 DVC pipeline and private remote | ☐ | |
-| M1.1 Candidate IDs from export | ☐ | |
-| M1.2 Detail fetch at scale | ☐ | |
-| M1.3 Eligibility and stratification | ☐ | |
-| M1.4 Full normalization | ☐ | |
-| M1.5 Licence-readiness | ☐ | |
+| M0.1 Docs and conventions | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M0.2 Secure TMDB client | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M0.3 Idempotent, resumable ingest | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M0.4 Curate deduplication fix | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M0.5 Tests, CI, pre-commit | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M0.6 DVC pipeline and private remote | ◐ partial: stages + params done; private remote pending (owner) | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M1.1 Candidate IDs from export | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M1.2 Detail fetch at scale | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M1.3 Eligibility and stratification | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M1.4 Full normalization | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
+| M1.5 Licence-readiness | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
 | M2.1 MovieLens loader | ☐ | |
 | M2.2 Policy interface and simulator | ☐ | |
 | M2.3 Metrics and baselines | ☐ | |
