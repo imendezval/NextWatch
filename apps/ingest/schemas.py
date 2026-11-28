@@ -3,6 +3,17 @@ from __future__ import annotations
 import pandas as pd
 from pandera import Check, Column, DataFrameSchema
 
+PROVENANCE_COLUMNS: tuple[str, ...] = ("source", "fetched_at", "endpoint")
+
+
+def _provenance() -> dict[str, Column]:
+    """Provenance columns carried by every curated table (licence-readiness)."""
+    return {
+        "source": Column(str, nullable=False, checks=Check.isin(["tmdb"])),
+        "fetched_at": Column(str, nullable=False),
+        "endpoint": Column(str, nullable=False),
+    }
+
 
 movies_schema = DataFrameSchema(
     {
@@ -24,6 +35,7 @@ movies_schema = DataFrameSchema(
         "homepage": Column(str, nullable=True),
         "imdb_id": Column(str, nullable=True),
         "poster_path": Column(str, nullable=True),
+        **_provenance(),
     },
     coerce=True,
 )
@@ -34,6 +46,7 @@ movie_genres_schema = DataFrameSchema(
         "movie_id": Column(int, nullable=False),
         "genre_id": Column(int, nullable=False),
         "genre_name": Column(str, nullable=False),
+        **_provenance(),
     },
     coerce=True,
 )
@@ -44,6 +57,7 @@ movie_keywords_schema = DataFrameSchema(
         "movie_id": Column(int, nullable=False),
         "keyword_id": Column(int, nullable=False),
         "keyword_name": Column(str, nullable=False),
+        **_provenance(),
     },
     coerce=True,
 )
@@ -59,6 +73,7 @@ movie_cast_schema = DataFrameSchema(
         "known_for_department": Column(str, nullable=True),
         "gender": Column(float, nullable=True),
         "popularity": Column(float, nullable=True),
+        **_provenance(),
     },
     coerce=True,
 )
@@ -74,6 +89,7 @@ movie_crew_schema = DataFrameSchema(
         "known_for_department": Column(str, nullable=True),
         "gender": Column(float, nullable=True),
         "popularity": Column(float, nullable=True),
+        **_provenance(),
     },
     coerce=True,
 )
@@ -85,6 +101,7 @@ collections_schema = DataFrameSchema(
         "name": Column(str, nullable=False),
         "poster_path": Column(str, nullable=True),
         "backdrop_path": Column(str, nullable=True),
+        **_provenance(),
     },
     coerce=True,
 )
@@ -94,6 +111,7 @@ movie_collection_schema = DataFrameSchema(
     {
         "movie_id": Column(int, nullable=False),
         "collection_id": Column(int, nullable=False),
+        **_provenance(),
     },
     coerce=True,
     unique=["movie_id"],
@@ -105,6 +123,7 @@ movie_countries_schema = DataFrameSchema(
         "movie_id": Column(int, nullable=False),
         "iso_3166_1": Column(str, nullable=False),
         "name": Column(str, nullable=True),
+        **_provenance(),
     },
     coerce=True,
     unique=["movie_id", "iso_3166_1"],
@@ -117,6 +136,7 @@ movie_companies_schema = DataFrameSchema(
         "company_id": Column(int, nullable=False),
         "name": Column(str, nullable=True),
         "origin_country": Column(str, nullable=True),
+        **_provenance(),
     },
     coerce=True,
     unique=["movie_id", "company_id"],
@@ -129,6 +149,7 @@ movie_languages_schema = DataFrameSchema(
         "iso_639_1": Column(str, nullable=False),
         "english_name": Column(str, nullable=True),
         "name": Column(str, nullable=True),
+        **_provenance(),
     },
     coerce=True,
     unique=["movie_id", "iso_639_1"],
@@ -144,6 +165,7 @@ movie_certifications_schema = DataFrameSchema(
         "release_date": Column(str, nullable=True),
         "iso_639_1": Column(str, nullable=True),
         "note": Column(str, nullable=True),
+        **_provenance(),
     },
     coerce=True,
 )

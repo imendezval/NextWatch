@@ -64,6 +64,14 @@ Data lives in DVC and never in git. `dvc.yaml` defines the pipeline stages (`ing
 
 The current DVC remote is local. A private S3-compatible bucket is planned (see roadmap milestone M0.6). Credentials stay in `.dvc/config.local` or environment variables.
 
+## TMDB data, licence and provenance
+
+- TMDB data is used under TMDB's API terms for a non-commercial project.
+- Raw and curated TMDB data live only in private storage (local disk or the private DVC remote). They are never committed to git or redistributed; the CI data guard enforces the git side.
+- Every curated table carries `source`, `fetched_at` and `endpoint` provenance columns.
+- Embeddings, features and models built later are derived from TMDB data and must be tracked as such (record the source tables and `catalog_version`) for the commercial licence review planned before any paid launch.
+- Attribution is given in the next section.
+
 ## TMDB attribution
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
