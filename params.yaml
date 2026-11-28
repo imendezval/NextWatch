@@ -1,0 +1,4 @@
+ingest:
+  pages: 1
+  rate_per_sec: 10
+  language: en-US

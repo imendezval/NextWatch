@@ -45,3 +45,6 @@ venv.bak/
 data/raw/
 data/curated/
 data/features/
+data/interim/
+data/eval/
+data/models/

@@ -1,0 +1,27 @@
+stages:
+  ingest:
+    cmd: TMDB_READ_RATE_PER_SEC=${ingest.rate_per_sec} python -m apps.ingest.run --pages ${ingest.pages}
+    deps:
+      - apps/ingest/run.py
+      - apps/ingest/client.py
+      - apps/ingest/writer.py
+    params:
+      - ingest.pages
+      - ingest.rate_per_sec
+      # ingest.language is declared now; the ingest CLI does not read it yet.
+      # It gets wired into the CLI in the next milestone.
+      - ingest.language
+    outs:
+      - data/raw/tmdb:
+          persist: true
+          cache: true
+
+  curate:
+    cmd: python -m apps.ingest.build_curated
+    deps:
+      - data/raw/tmdb/movie
+      - apps/ingest/build_curated.py
+      - apps/ingest/normalize.py
+      - apps/ingest/schemas.py
+    outs:
+      - data/curated
