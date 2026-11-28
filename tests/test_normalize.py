@@ -74,6 +74,20 @@ def test_normalize_movie() -> None:
     assert row["adult"] is False
 
 
+def test_normalize_movie_zero_budget_and_revenue_become_none() -> None:
+    row = normalize_movie({**sample_movie(), "budget": 0, "revenue": 0})
+
+    assert row["budget"] is None
+    assert row["revenue"] is None
+
+
+def test_normalize_movie_keeps_positive_budget_and_none() -> None:
+    row = normalize_movie({**sample_movie(), "budget": 63000000, "revenue": None})
+
+    assert row["budget"] == 63000000
+    assert row["revenue"] is None
+
+
 def test_normalize_movie_genres() -> None:
     rows = normalize_movie_genres(sample_movie())
 
