@@ -13,3 +13,8 @@ catalog:
   top_popular_pages: 500
   rate_per_sec: 10
   language: en-US
+  version: v1
+  target_size: 15000
+  min_runtime: 40
+  lang_groups_top_n: 10
+  stratify_alpha: 0.5
