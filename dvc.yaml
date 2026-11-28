@@ -23,7 +23,17 @@ stages:
       - apps/ingest/normalize.py
       - apps/ingest/schemas.py
     outs:
-      - data/curated
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_keywords.parquet
+      - data/curated/movie_cast.parquet
+      - data/curated/movie_crew.parquet
+      - data/curated/collections.parquet
+      - data/curated/movie_collection.parquet
+      - data/curated/movie_countries.parquet
+      - data/curated/movie_companies.parquet
+      - data/curated/movie_languages.parquet
+      - data/curated/movie_certifications.parquet
 
   catalog_ids:
     cmd: >-
