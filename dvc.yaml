@@ -19,6 +19,7 @@ stages:
     cmd: python -m apps.ingest.build_curated
     deps:
       - data/raw/tmdb/movie
+      - data/raw/tmdb/_manifest.jsonl
       - apps/ingest/build_curated.py
       - apps/ingest/normalize.py
       - apps/ingest/schemas.py

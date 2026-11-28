@@ -7,6 +7,14 @@ from pandera.errors import SchemaErrors
 from apps.ingest.schemas import validate_dataframe
 
 
+def provenance(n: int) -> dict[str, list[str]]:
+    return {
+        "source": ["tmdb"] * n,
+        "fetched_at": ["2026-11-28T10:00:00+00:00"] * n,
+        "endpoint": ["movie"] * n,
+    }
+
+
 def valid_movies() -> pd.DataFrame:
     return pd.DataFrame(
         {
@@ -28,6 +36,7 @@ def valid_movies() -> pd.DataFrame:
             "homepage": [None, None],
             "imdb_id": ["tt0137523", "tt0000001"],
             "poster_path": ["/poster.jpg", None],
+            **provenance(2),
         }
     )
 
@@ -38,6 +47,7 @@ def valid_movie_genres() -> pd.DataFrame:
             "movie_id": [550, 550],
             "genre_id": [18, 53],
             "genre_name": ["Drama", "Thriller"],
+            **provenance(2),
         }
     )
 
@@ -85,3 +95,25 @@ def test_null_genre_name_fails() -> None:
     df["genre_name"] = pd.Series([None, "Thriller"], dtype=object)
     with pytest.raises(SchemaErrors):
         validate_dataframe(df, "movie_genres")
+
+
+@pytest.mark.parametrize("column", ["source", "fetched_at", "endpoint"])
+def test_missing_provenance_column_fails(column: str) -> None:
+    df = valid_movie_genres().drop(columns=[column])
+    with pytest.raises(SchemaErrors):
+        validate_dataframe(df, "movie_genres")
+
+
+@pytest.mark.parametrize("column", ["source", "fetched_at", "endpoint"])
+def test_null_provenance_value_fails(column: str) -> None:
+    df = valid_movie_genres()
+    df[column] = pd.Series([None, df[column].iloc[1]], dtype=object)
+    with pytest.raises(SchemaErrors):
+        validate_dataframe(df, "movie_genres")
+
+
+def test_wrong_source_fails() -> None:
+    df = valid_movies()
+    df.loc[0, "source"] = "imdb"
+    with pytest.raises(SchemaErrors):
+        validate_dataframe(df, "movies")

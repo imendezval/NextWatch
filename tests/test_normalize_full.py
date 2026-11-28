@@ -155,7 +155,18 @@ def test_certifications_null_release_dates(full: dict[str, Any]) -> None:
     )
 
 
+def with_provenance(df: pd.DataFrame) -> pd.DataFrame:
+    """Add the provenance columns build_curated attaches after normalization."""
+    return df.assign(
+        source="tmdb", fetched_at="2026-11-28T00:00:00+00:00", endpoint="movie"
+    )
+
+
 def build_tables(*movies: dict[str, Any]) -> dict[str, pd.DataFrame]:
+    return {name: with_provenance(df) for name, df in build_raw_tables(*movies).items()}
+
+
+def build_raw_tables(*movies: dict[str, Any]) -> dict[str, pd.DataFrame]:
     def frame(fn: Any, columns: list[str]) -> pd.DataFrame:
         rows = [row for movie in movies for row in fn(movie)]
         return pd.DataFrame(rows, columns=columns)
@@ -236,7 +247,7 @@ def test_uniqueness_violation_detected(
     table: str, columns: list[str], rows: list[tuple[Any, ...]]
 ) -> None:
     with pytest.raises(SchemaErrors):
-        validate_dataframe(pd.DataFrame(rows, columns=columns), table)
+        validate_dataframe(with_provenance(pd.DataFrame(rows, columns=columns)), table)
 
 
 def test_duplicate_collection_id_rejected() -> None:
@@ -248,6 +259,7 @@ def test_duplicate_collection_id_rejected() -> None:
             "backdrop_path": [None, None],
         }
     )
+    df = with_provenance(df)
     with pytest.raises(SchemaErrors):
         validate_dataframe(df, "collections")
 
@@ -261,6 +273,7 @@ def test_collection_name_required() -> None:
             "backdrop_path": [None],
         }
     )
+    df = with_provenance(df)
     with pytest.raises(SchemaErrors):
         validate_dataframe(df, "collections")
 

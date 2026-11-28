@@ -11,6 +11,7 @@ from pandera import DataFrameSchema
 from rich.console import Console
 
 from apps.ingest import schemas
+from apps.ingest.manifest import MOVIE_ENDPOINT
 from apps.ingest.normalize import (
     dedupe_collections,
     normalize_collection,
@@ -30,6 +31,8 @@ from apps.ingest.schemas import check_referential, validate_dataframe
 console = Console()
 
 PROGRESS_EVERY = 5_000
+
+PROVENANCE_SOURCE = "tmdb"
 
 # Single source of truth for the curated tables (order is the write order).
 CURATED_TABLES: tuple[str, ...] = (
@@ -111,7 +114,36 @@ def select_latest_files(paths: Iterable[Path]) -> list[Path]:
     return sorted(path for _, path in latest.values())
 
 
-def build_curated(raw_dir: Path, out_dir: Path) -> dict[str, int]:
+def ok_fetched_at(manifest_path: Path) -> dict[int, str]:
+    """movie_id -> fetched_at of the latest ok movie-details record.
+
+    `load_manifest` keeps only the latest record per key, so a later failed
+    fetch would hide the earlier ok one. The manifest is append-only, so the
+    last ok line per movie is the latest ok record. Malformed lines are skipped.
+    """
+    latest: dict[int, str] = {}
+    if not manifest_path.exists():
+        return latest
+    with manifest_path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+                if record["status"] != "ok" or record["endpoint"] != MOVIE_ENDPOINT:
+                    continue
+                latest[int(record["movie_id"])] = str(record["fetched_at"])
+            except (ValueError, KeyError, TypeError):
+                continue
+    return latest
+
+
+def build_curated(
+    raw_dir: Path, out_dir: Path, manifest_path: Path | None = None
+) -> dict[str, int]:
+    if manifest_path is None:
+        manifest_path = raw_dir.parent / "_manifest.jsonl"
+    fetched_by_movie = ok_fetched_at(manifest_path)
+    fallbacks = 0
+
     movie_files = select_latest_files(raw_dir.glob("ingest_date=*/*.json"))
 
     if not movie_files:
@@ -124,14 +156,39 @@ def build_curated(raw_dir: Path, out_dir: Path) -> dict[str, int]:
     for i, path in enumerate(movie_files, start=1):
         movie = read_json(path)
 
-        rows["movies"].append(normalize_movie(movie))
+        fetched_at = fetched_by_movie.get(int(path.stem))
+        if fetched_at is None:
+            # No ok manifest record: fall back to the file's ingest date.
+            fallbacks += 1
+            ingest_date = path.parent.name.removeprefix("ingest_date=")
+            fetched_at = f"{ingest_date}T00:00:00+00:00"
+        provenance = {
+            "source": PROVENANCE_SOURCE,
+            "fetched_at": fetched_at,
+            "endpoint": MOVIE_ENDPOINT,
+        }
+
+        movie_row = normalize_movie(movie)
+        movie_row.update(provenance)
+        rows["movies"].append(movie_row)
         for table_name, normalizer in ROW_NORMALIZERS.items():
-            rows[table_name].extend(normalizer(movie))
+            new_rows = normalizer(movie)
+            for row in new_rows:
+                row.update(provenance)
+            rows[table_name].extend(new_rows)
 
         if i % PROGRESS_EVERY == 0:
             console.print(f"Normalized {i}/{len(movie_files)} files")
 
+    # Rows already carry the provenance of the movie they came from, so the
+    # first-wins dedupe keeps the fetched_at of the first movie too.
     rows["collections"] = dedupe_collections(rows["collections"])
+
+    if fallbacks:
+        console.print(
+            f"[yellow]{fallbacks}/{len(movie_files)} movies had no ok manifest "
+            "record; fetched_at fell back to the ingest date[/yellow]"
+        )
 
     frames = {
         name: validate_dataframe(to_dataframe(rows[name], name), table_name=name)

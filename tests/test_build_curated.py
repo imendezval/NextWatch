@@ -216,3 +216,83 @@ def test_validate_curated_reports_orphans(tmp_path: Path) -> None:
     _, violations = validate_curated(out_dir)
 
     assert any("movie_companies" in v for v in violations)
+
+
+def write_manifest(path: Path, records: list[tuple[int, str, str]]) -> None:
+    lines = [
+        json.dumps(
+            {
+                "movie_id": movie_id,
+                "endpoint": "movie",
+                "fetched_at": fetched_at,
+                "status": status,
+                "error": None if status == "ok" else "boom",
+            }
+        )
+        for movie_id, fetched_at, status in records
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_provenance_uses_latest_ok_manifest_record(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw" / "movie"
+    out_dir = tmp_path / "curated"
+    full = load_fixture("movie_full.json")
+    sibling = {**full, "id": 9100, "title": "Sequel"}
+    minimal = load_fixture("movie_minimal.json")
+    for m in (full, sibling, minimal):
+        write_raw(raw_dir, "2026-11-28", m)
+    write_manifest(
+        tmp_path / "raw" / "_manifest.jsonl",
+        [
+            (full["id"], "2026-11-01T10:00:00+00:00", "ok"),
+            (full["id"], "2026-11-20T10:00:00+00:00", "ok"),
+            (full["id"], "2026-11-27T10:00:00+00:00", "failed"),
+            (9100, "2026-11-05T10:00:00+00:00", "ok"),
+            (minimal["id"], "2026-11-06T10:00:00+00:00", "failed"),
+        ],
+    )
+
+    build_curated(raw_dir, out_dir)
+
+    expected = {
+        full["id"]: "2026-11-20T10:00:00+00:00",
+        9100: "2026-11-05T10:00:00+00:00",
+        minimal["id"]: "2026-11-28T00:00:00+00:00",  # only failed -> ingest date
+    }
+    for table in CURATED_TABLES:
+        df = pd.read_parquet(out_dir / f"{table}.parquet")
+        assert set(df["source"]) <= {"tmdb"}
+        assert set(df["endpoint"]) <= {"movie"}
+        if table == "collections":
+            continue
+        for movie_id, fetched_at in zip(df["movie_id"], df["fetched_at"], strict=True):
+            assert fetched_at == expected[movie_id], table
+
+    # Shared collection: the first movie (files are processed sorted) wins.
+    collections = pd.read_parquet(out_dir / "collections.parquet")
+    assert len(collections) == 1
+    first_id = min(full["id"], 9100)
+    assert collections.loc[0, "fetched_at"] == expected[first_id]
+
+
+def test_provenance_falls_back_to_ingest_date_without_manifest(
+    tmp_path: Path,
+) -> None:
+    raw_dir = tmp_path / "raw" / "movie"
+    out_dir = tmp_path / "curated"
+    write_raw(raw_dir, "2026-10-01", load_fixture("movie_full.json"))
+    write_raw(raw_dir, "2026-11-02", load_fixture("movie_minimal.json"))
+
+    counts = build_curated(raw_dir, out_dir)
+
+    movies = pd.read_parquet(out_dir / "movies.parquet")
+    assert sorted(movies["fetched_at"]) == [
+        "2026-10-01T00:00:00+00:00",
+        "2026-11-02T00:00:00+00:00",
+    ]
+    assert (movies["source"] == "tmdb").all()
+    assert (movies["endpoint"] == "movie").all()
+    validated_counts, violations = validate_curated(out_dir)
+    assert validated_counts == counts
+    assert violations == []
