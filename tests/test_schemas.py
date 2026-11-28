@@ -27,6 +27,7 @@ def valid_movies() -> pd.DataFrame:
             "tagline": ["Mischief.", None],
             "homepage": [None, None],
             "imdb_id": ["tt0137523", "tt0000001"],
+            "poster_path": ["/poster.jpg", None],
         }
     )
 
