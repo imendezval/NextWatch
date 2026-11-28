@@ -14,10 +14,11 @@ check-duckdb-sanity = "python -m scripts.duckdb_sanity"
 lint = "ruff check ."
 format = "ruff format ."
 typecheck = "mypy apps tests"
-test = "pytest tests"
+test = "PYTHONPATH=. pytest tests"
 dvc-init = "dvc init"
 dvc-status = "dvc status"
 duckdb = "python scripts/duckdb_sanity.py"
+validate-curated = "python -m scripts.validate_curated"
 
 [dependencies]
 python = "3.11.*"
