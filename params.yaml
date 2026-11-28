@@ -1,6 +1,7 @@
 ingest:
-  pages: 1
-  rate_per_sec: 10
+  ids_file: data/interim/candidate_ids.parquet
+  rate_per_sec: 10   # hard ceiling: TMDB politeness limit
+  workers: 3
   language: en-US
 
 catalog:

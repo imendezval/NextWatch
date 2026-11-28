@@ -1,0 +1,74 @@
+schema: '2.0'
+stages:
+  catalog_ids:
+    cmd: python -m apps.ingest.catalog_ids --year-from 1920 --year-to 2026 
+      --pages-per-year 25 --min-votes 20 --pop-floor 0.0 --top-popular-pages 500
+      --rate 10 --language en-US --out-dir data/interim
+    deps:
+    - path: apps/ingest/catalog_ids.py
+      hash: md5
+      md5: 534d955f86e4713bb7eed8af5c30cbcd
+      size: 9277
+    - path: apps/ingest/client.py
+      hash: md5
+      md5: 6cf509437debd2667992ad26150d44ce
+      size: 6057
+    params:
+      params.yaml:
+        catalog.language: en-US
+        catalog.min_votes: 20
+        catalog.pages_per_year: 25
+        catalog.pop_floor: 0.0
+        catalog.rate_per_sec: 10
+        catalog.top_popular_pages: 500
+        catalog.year_from: 1920
+        catalog.year_to: 2026
+    outs:
+    - path: data/interim/candidate_ids.parquet
+      hash: md5
+      md5: 8dae8f9f1c947cf47eb5f32b08505a3e
+      size: 1225711
+    - path: data/interim/candidate_ids_stats.json
+      hash: md5
+      md5: ea11087db158725c6b5ecc045016eaa8
+      size: 991
+    - path: data/interim/top_popular_ids.parquet
+      hash: md5
+      md5: 5d5fc51dbef75839791414abae04d737
+      size: 120077
+  ingest:
+    cmd: python -m apps.ingest.run --ids-file data/interim/candidate_ids.parquet
+      --rate 10 --workers 3 --language en-US
+    deps:
+    - path: apps/ingest/client.py
+      hash: md5
+      md5: 6cf509437debd2667992ad26150d44ce
+      size: 6057
+    - path: apps/ingest/manifest.py
+      hash: md5
+      md5: 93f3e3ad1793e0d54e435c1e05928a14
+      size: 2656
+    - path: apps/ingest/run.py
+      hash: md5
+      md5: 6a0ac0cf1bd9df3a1b82e7573a59f928
+      size: 11303
+    - path: apps/ingest/writer.py
+      hash: md5
+      md5: 37efd8e55aa09d071daf76b7b3ee2435
+      size: 1079
+    - path: data/interim/candidate_ids.parquet
+      hash: md5
+      md5: 8dae8f9f1c947cf47eb5f32b08505a3e
+      size: 1225711
+    params:
+      params.yaml:
+        ingest.ids_file: data/interim/candidate_ids.parquet
+        ingest.language: en-US
+        ingest.rate_per_sec: 10
+        ingest.workers: 3
+    outs:
+    - path: data/raw/tmdb
+      hash: md5
+      md5: 3917b766f8243025123549ec7cfc0980.dir
+      size: 1228933670
+      nfiles: 35449

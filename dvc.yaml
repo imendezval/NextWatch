@@ -1,14 +1,16 @@
 stages:
   ingest:
-    cmd: python -m apps.ingest.run --pages ${ingest.pages} --rate ${ingest.rate_per_sec} --language ${ingest.language}
+    cmd: python -m apps.ingest.run --ids-file ${ingest.ids_file} --rate ${ingest.rate_per_sec} --workers ${ingest.workers} --language ${ingest.language}
     deps:
       - apps/ingest/run.py
       - apps/ingest/client.py
       - apps/ingest/writer.py
       - apps/ingest/manifest.py
+      - data/interim/candidate_ids.parquet
     params:
-      - ingest.pages
+      - ingest.ids_file
       - ingest.rate_per_sec
+      - ingest.workers
       - ingest.language
     outs:
       - data/raw/tmdb:
