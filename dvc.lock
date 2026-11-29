@@ -187,3 +187,95 @@ stages:
       hash: md5
       md5: 25b9f269a2af3850ea795b6af90c7552
       size: 5993
+  features:
+    cmd: python -m apps.features.build --catalog data/curated/catalog.parquet 
+      --curated-dir data/curated --out-dir data/features
+    deps:
+    - path: apps/features/build.py
+      hash: md5
+      md5: fc9402830ab34fe3b3381339be0474c2
+      size: 14388
+    - path: apps/features/io.py
+      hash: md5
+      md5: d008616f371c06a5f62bc838439c390e
+      size: 4267
+    - path: data/curated/catalog.parquet
+      hash: md5
+      md5: 60066498f3e992f76cbfb75e6a6278f3
+      size: 180908
+    - path: data/curated/movie_cast.parquet
+      hash: md5
+      md5: 94dd8b631ef98cea1bdca478f8f97ecf
+      size: 30685106
+    - path: data/curated/movie_collection.parquet
+      hash: md5
+      md5: c14adc15e2e4adbde9e570674c4deb17
+      size: 150396
+    - path: data/curated/movie_countries.parquet
+      hash: md5
+      md5: b6d1564c368d696be55d492c7a6b9669
+      size: 802874
+    - path: data/curated/movie_crew.parquet
+      hash: md5
+      md5: 66b0c66ef211afd89af1d39c76e878bd
+      size: 31499644
+    - path: data/curated/movie_genres.parquet
+      hash: md5
+      md5: cd38b34aeef0fe3508dfdac709fad27a
+      size: 963477
+    - path: data/curated/movie_keywords.parquet
+      hash: md5
+      md5: fa9001b58c16ee038bf3ec2093131736
+      size: 2374926
+    - path: data/curated/movies.parquet
+      hash: md5
+      md5: ee42748b7996677359ec0ab4f1d84bd6
+      size: 11481801
+    params:
+      params.yaml:
+        features:
+          version: f1
+          weights:
+            text: 1.0
+            genre: 0.6
+            people: 0.8
+            era: 0.3
+            runtime: 0.1
+            origin: 0.3
+            collection: 0.4
+            pop: 0.1
+          text:
+            max_features: 20000
+            min_df: 2
+            max_df: 0.5
+          people:
+            top_cast: 5
+            min_df: 2
+          era:
+            sigma_years: 8
+          runtime:
+            edges:
+            - 40
+            - 80
+            - 90
+            - 100
+            - 110
+            - 120
+            - 135
+            - 150
+            - 180
+          origin:
+            min_count: 5
+          collection:
+            min_films: 2
+          pop:
+            n_bins: 5
+    outs:
+    - path: data/features/item_vectors.npz
+      hash: md5
+      md5: 6adb5941596af367ecd52dcfb3d3cca7
+      size: 4869489
+    - path: data/features/manifest.json
+      hash: md5
+      md5: 01ac5809e6b8a991e9d0a09f97fe9d5e
+      size: 1165

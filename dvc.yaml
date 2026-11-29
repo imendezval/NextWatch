@@ -104,3 +104,28 @@ stages:
     metrics:
       - data/curated/catalog_stats.json:
           cache: false
+
+  features:
+    cmd: >-
+      python -m apps.features.build
+      --catalog data/curated/catalog.parquet
+      --curated-dir data/curated
+      --out-dir data/features
+    deps:
+      - apps/features/build.py
+      - apps/features/io.py
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_keywords.parquet
+      - data/curated/movie_cast.parquet
+      - data/curated/movie_crew.parquet
+      - data/curated/movie_countries.parquet
+      - data/curated/movie_collection.parquet
+    params:
+      - features
+    outs:
+      - data/features/item_vectors.npz
+    metrics:
+      - data/features/manifest.json:
+          cache: false

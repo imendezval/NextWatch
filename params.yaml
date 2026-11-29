@@ -21,3 +21,32 @@ catalog:
   stratify_alpha: 0.5
   guarantee_popular: true
   report: docs/reports/catalog_v1_1.md
+
+features:
+  version: f1
+  weights:           # block weights; dot product = weighted sum of block cosines
+    text: 1.0
+    genre: 0.6
+    people: 0.8
+    era: 0.3
+    runtime: 0.1
+    origin: 0.3
+    collection: 0.4
+    pop: 0.1          # D3/D4: popularity and vote_average are low-weight signals
+  text:
+    max_features: 20000
+    min_df: 2
+    max_df: 0.5
+  people:
+    top_cast: 5
+    min_df: 2         # a person in a single film adds nothing
+  era:
+    sigma_years: 8
+  runtime:
+    edges: [40, 80, 90, 100, 110, 120, 135, 150, 180]
+  origin:
+    min_count: 5
+  collection:
+    min_films: 2
+  pop:
+    n_bins: 5
