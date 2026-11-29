@@ -562,15 +562,16 @@ Next step:
 | M1.3 Eligibility and stratification | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
 | M1.4 Full normalization | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
 | M1.5 Licence-readiness | ☑ | [#1](https://github.com/imendezval/NextWatch/pull/1) |
-| M2.1 MovieLens loader | ☐ | |
-| M2.2 Policy interface and simulator | ☐ | |
-| M2.3 Metrics and baselines | ☐ | |
-| M2.4 Personal ground truth | ☐ | |
-| M3.1 Feature blocks | ☐ | |
-| M3.2 kNN baseline | ☐ | |
-| M3.3 Sentence embeddings test | ☐ | |
-| M3.4 Clustering experiments | ☐ | |
-| M3.5 Clustering utility test | ☐ | |
+| M1.6 Catalog v1.1 (popular-film guarantee) | ☑ | [#2](https://github.com/imendezval/NextWatch/pull/2) |
+| M2.1 MovieLens loader | ◐ code + DVC stage ready; real run pending MovieLens upload | |
+| M2.2 Policy interface and simulator | ☑ | |
+| M2.3 Metrics and baselines | ◐ code done; E000 numbers pending M2.R | |
+| M2.4 Personal ground truth | ☐ skipped (no export yet, Q5) | |
+| M3.1 Feature blocks | ☑ | |
+| M3.2 kNN baseline | ◐ policy + similar-films check done; harness pending M2.R | |
+| M3.3 Sentence embeddings test | ◐ embeddings + side-by-side done; winner pending M2.R (TF-IDF default) | |
+| M3.4 Clustering experiments | ☑ (no clear structure) | |
+| M3.5 Clustering utility test | ◐ code + item-only check done; verdict pending M2.R | |
 | M4.1 Database schema and migrations | ☐ | |
 | M4.2 API | ☐ | |
 | M4.3 One-page swipe UI | ☐ | |
