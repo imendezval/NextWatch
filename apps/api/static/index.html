@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2">
+<title>Cornpop</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div id="app">
+
+<section class="screen" id="landing" data-testid="screen-landing">
+  <div class="mid">
+    <div class="glyph"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 20h24l-3 22H15z"/><path d="M19.5 20l1.2 22M28.5 20l-1.2 22"/><path d="M12 20a5 5 0 0 1 3.5-8.5 6 6 0 0 1 9-4 6 6 0 0 1 9.5 3 5 5 0 0 1 2 9.5"/></svg></div>
+    <h1 class="wordmark" data-app-name></h1>
+    <p>Swipe your way to tonight's movie.</p>
+  </div>
+  <div class="foot">
+    <button class="btn" id="goSignin" data-testid="go-signin">Sign in</button>
+    <span class="small">New here? Signing in sets up your profile.</span>
+  </div>
+</section>
+
+<section class="screen" id="signin" data-testid="screen-signin">
+  <div class="topbar"><button class="ib" data-back="landing" aria-label="Back"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button></div>
+  <form id="signForm" class="scroll" style="display:flex;flex-direction:column;padding-bottom:0">
+    <h1>What should we call you?</h1>
+    <p class="lead">Just your first name. No password: it only keeps your swipes separate from other people's on this computer.</p>
+    <label class="field"><input id="nm" data-testid="name-input" autocomplete="given-name" enterkeyhint="go" required maxlength="30" placeholder="First name" aria-label="First name"></label>
+    <p class="small err" id="signErr" role="alert"></p>
+    <button class="btn dark" type="submit" data-testid="signin-submit">Continue</button>
+  </form>
+</section>
+
+<section class="screen" id="how" data-testid="screen-how">
+  <div class="fit">
+    <h1>Teach <span data-app-name></span> your taste</h1>
+    <p class="lead">Rate 30 films from every genre and era. It takes about two minutes.</p>
+    <div class="dia" id="dia">
+      <div class="d u"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Want to see<small>haven't seen it</small></div>
+      <div class="d l"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Didn't like<small>seen it</small></div>
+      <div class="c"></div>
+      <div class="d r"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Liked<small>seen it</small></div>
+      <div class="d n"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>Not for me<small>haven't seen it</small></div>
+    </div>
+    <ul class="tips" id="tips">
+      <li><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 9h4M10 13h4"/></svg></span>Double-tap a poster for the story and cast.</li>
+      <li><span><svg class="i" viewBox="0 0 24 24" style="color:var(--red)" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg></span>Tap the heart to save a film to your watchlist.</li>
+      <li><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></span>Not sure? Press Skip and it may come back later.</li>
+      <li><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span>Made a mistake? Undo is always at the top left.</li>
+    </ul>
+  </div>
+  <div class="foot"><button class="btn dark" id="startOb" data-testid="start-onboarding">Start rating</button></div>
+</section>
+
+<section class="screen" id="onboard" data-testid="screen-onboard">
+  <div class="topbar"><div class="grow" style="text-align:center"><div class="count" id="obCount" data-testid="ob-count" aria-live="polite"></div><div class="prog" style="max-width:180px;margin-inline:auto"><i id="obBar" style="width:0"></i></div></div></div>
+  <div class="deck" id="obDeck"></div>
+  <button class="btn text" id="obFinish" data-testid="ob-finish" style="display:none;margin:-4px auto 4px;width:auto">I'm done, show me my picks</button>
+</section>
+
+<section class="screen" id="ready" data-testid="screen-ready">
+  <div class="scroll">
+    <div class="done"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
+    <h1 id="readyT">You're all set</h1>
+    <p class="lead">Here's what we've learned so far. Every swipe from now on sharpens it.</p>
+    <div class="group"><div class="bars" id="readyBars"></div></div>
+  </div>
+  <div class="foot"><button class="btn dark" id="goHome" data-testid="go-home">Find tonight's movie</button></div>
+</section>
+
+<section class="screen" id="home" data-testid="screen-home">
+  <div class="view" id="v-settings"></div>
+  <div class="view on" id="v-pop"></div>
+  <div class="view" id="v-watch"></div>
+  <nav class="tabs" aria-label="Main">
+    <button data-tab="settings" data-testid="tab-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+    <button data-tab="pop" data-testid="tab-pop" class="mid on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14l-1.7 11H6.7z"/><path d="M9.6 10l.5 11M14.4 10l-.5 11"/><path d="M5 10a2.6 2.6 0 0 1 1.8-4.3 3 3 0 0 1 4.6-2.4 3 3 0 0 1 4.9.6A2.6 2.6 0 0 1 19 10"/></svg>Tonight</button>
+    <button data-tab="watch" data-testid="tab-watch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg>Watchlist</button>
+  </nav>
+</section>
+
+<div id="sheet" role="dialog" aria-modal="true" aria-label="Details"><div class="scrim" data-sclose></div><div class="panel"><div class="grab"></div><div id="sheetBody" style="display:flex;flex-direction:column;min-height:0"></div></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="unsynced" id="unsynced" data-testid="unsynced" role="status" aria-live="polite" hidden></div>
+</div>
+
+<script src="/static/sync.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
