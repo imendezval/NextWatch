@@ -78,3 +78,14 @@ cluster:
   umap:
     n_neighbors: 15
     min_dist: 0.1
+
+recsys:
+  diversify:
+    pool_factor: 5      # kNN pool = n * pool_factor before the per-cluster cap
+    max_per_cluster: 3  # cards per cluster in a deck
+
+seed_lists:             # M3.5 item-only check on seed films
+  n_seeds: 500
+  seed: 0
+  n: 20
+  n_boot: 1000

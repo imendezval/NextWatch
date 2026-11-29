@@ -154,3 +154,26 @@ stages:
     plots:
       - docs/experiments/E002_umap.png:
           cache: false
+
+  # M3.5 item-only check. It edits docs/experiments/E002_clustering.md in place
+  # (the SEEDLISTS:E002 block), so E002 is not declared as an out.
+  seed_lists:
+    cmd: python -m apps.eval.seed_lists
+    deps:
+      - apps/eval/seed_lists.py
+      - apps/recsys/diversified.py
+      - apps/recsys/knn.py
+      - apps/features/io.py
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+      - data/features/clusters.parquet
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+    params:
+      - seed_lists
+      - recsys.diversify
+      - features.weights
+    metrics:
+      - data/eval/seed_lists.json:
+          cache: false

@@ -375,3 +375,70 @@ stages:
       hash: md5
       md5: 2547250ac03cd9e0c488bfaa85f176fe
       size: 120209
+  seed_lists:
+    cmd: python -m apps.eval.seed_lists
+    deps:
+    - path: apps/eval/seed_lists.py
+      hash: md5
+      md5: 9d2a7c3d9caf4b245d11c0bc154b40e0
+      size: 8650
+    - path: apps/features/io.py
+      hash: md5
+      md5: d008616f371c06a5f62bc838439c390e
+      size: 4267
+    - path: apps/recsys/diversified.py
+      hash: md5
+      md5: 865106952da56693587e86c4e1a567c8
+      size: 3674
+    - path: apps/recsys/knn.py
+      hash: md5
+      md5: 321b666dc969c71efaceb2cf8cb3e40d
+      size: 4406
+    - path: data/curated/catalog.parquet
+      hash: md5
+      md5: 60066498f3e992f76cbfb75e6a6278f3
+      size: 180908
+    - path: data/curated/movie_genres.parquet
+      hash: md5
+      md5: cd38b34aeef0fe3508dfdac709fad27a
+      size: 963477
+    - path: data/curated/movies.parquet
+      hash: md5
+      md5: ee42748b7996677359ec0ab4f1d84bd6
+      size: 11481801
+    - path: data/features/clusters.parquet
+      hash: md5
+      md5: 97b75064b3b0d405518906a57bce3a65
+      size: 132939
+    - path: data/features/item_vectors.npz
+      hash: md5
+      md5: 6adb5941596af367ecd52dcfb3d3cca7
+      size: 4869489
+    - path: data/features/manifest.json
+      hash: md5
+      md5: 01ac5809e6b8a991e9d0a09f97fe9d5e
+      size: 1165
+    params:
+      params.yaml:
+        features.weights:
+          text: 1.0
+          genre: 0.6
+          people: 0.8
+          era: 0.3
+          runtime: 0.1
+          origin: 0.3
+          collection: 0.4
+          pop: 0.1
+        recsys.diversify:
+          pool_factor: 5
+          max_per_cluster: 3
+        seed_lists:
+          n_seeds: 500
+          seed: 0
+          n: 20
+          n_boot: 1000
+    outs:
+    - path: data/eval/seed_lists.json
+      hash: md5
+      md5: bbb4b20b953b1d5a083734d2efe5b790
+      size: 1512
