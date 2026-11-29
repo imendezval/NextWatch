@@ -51,6 +51,10 @@ features:
   pop:
     n_bins: 5
 
+embed:                  # sentence-embedding text block (M3.3)
+  model: sentence-transformers/all-MiniLM-L6-v2
+  batch_size: 64
+
 cluster:
   seed: 0                  # first K-means seed; also the SVD, UMAP and sample seed
   svd_dim: 100
@@ -80,12 +84,36 @@ cluster:
     min_dist: 0.1
 
 recsys:
+  text_source: tfidf    # text block the diversified policy wraps: tfidf | embeddings (winner pending M2.R)
   diversify:
     pool_factor: 5      # kNN pool = n * pool_factor before the per-cluster cap
     max_per_cluster: 3  # cards per cluster in a deck
+  knn:                  # profile weight per action (positive centroid only)
+    like: 1.0
+    watchlist: 0.5
+  genre:                # genre baseline weight per action
+    like: 1.0
+    watchlist: 0.5
+    dislike: -1.0
+    not_for_me: -0.5
 
 seed_lists:             # M3.5 item-only check on seed films
   n_seeds: 500
   seed: 0
   n: 20
   n_boot: 1000
+
+eval:                   # M2.R: real-data evaluation, derived from MovieLens (research use only)
+  movielens_zip: data/external/movielens/ml-latest-small.zip
+  variant: ml-latest-small
+  n_users: 2000         # users sampled (seeded) from those with usable data
+  seed: 42              # user sample, simulated sessions and bootstrap
+  cutoff_quantile: 0.8  # per-user time split: 80% of ratings are history
+  min_ratings: 20       # catalog ratings a user needs to be evaluated
+  like_threshold: 4.0
+  dislike_threshold: 2.5
+  batch_size: 20        # cards per round in session mode
+  n_rounds: 5
+  k: 20                 # list length in ranking mode
+  n_boot: 1000
+  policies: [random, popularity, genre, knn-tfidf, knn-embeddings, knn-diverse]
