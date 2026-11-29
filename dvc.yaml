@@ -79,7 +79,9 @@ stages:
       --min-votes ${catalog.min_votes}
       --lang-groups-top-n ${catalog.lang_groups_top_n}
       --stratify-alpha ${catalog.stratify_alpha}
-      --report docs/reports/catalog_${catalog.version}.md
+      --guarantee-popular ${catalog.guarantee_popular}
+      --report ${catalog.report}
+      --compare-to data/curated/catalog_v1.parquet
     deps:
       - apps/ingest/catalog.py
       - data/curated/movies.parquet
@@ -93,9 +95,11 @@ stages:
       - catalog.min_votes
       - catalog.lang_groups_top_n
       - catalog.stratify_alpha
+      - catalog.guarantee_popular
+      - catalog.report
     outs:
       - data/curated/catalog.parquet
-      - docs/reports/catalog_${catalog.version}.md:
+      - ${catalog.report}:
           cache: false
     metrics:
       - data/curated/catalog_stats.json:
