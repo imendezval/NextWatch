@@ -4,6 +4,7 @@ channels = ["conda-forge"]
 name = "NextWatch"
 platforms = ["linux-64", "osx-arm64", "osx-64"]
 version = "0.1.0"
+conda-pypi-map = false
 
 [tasks]
 ingest = "python -m apps.ingest.run"
@@ -14,7 +15,9 @@ check-duckdb-sanity = "python -m scripts.duckdb_sanity"
 lint = "ruff check ."
 format = "ruff format ."
 typecheck = "mypy apps tests"
-test = "PYTHONPATH=. pytest tests"
+test = 'PYTHONPATH=. pytest tests -m "not ui" -o "markers=ui: Playwright UI smoke tests"'
+test-ui = 'PYTHONPATH=. pytest tests/ui -m ui -o "markers=ui: Playwright UI smoke tests"'
+app = "uvicorn --factory apps.api.main:create_app --host 127.0.0.1 --port 8000"
 dvc-init = "dvc init"
 dvc-status = "dvc status"
 duckdb = "python scripts/duckdb_sanity.py"
@@ -37,3 +40,11 @@ ruff = ">=0.15.11,<0.16"
 mypy = ">=1.20.2,<2"
 types-requests = ">=2.33.0.20261030,<3"
 pandas-stubs = ">=3.1.0.261029,<4"
+fastapi = ">=0.165.0,<0.166"
+uvicorn = ">=0.55.0,<0.56"
+sqlalchemy = ">=2.1.9,<3"
+alembic = ">=1.20.1,<2"
+httpx = ">=0.29.0,<0.30"
+
+[pypi-dependencies]
+pytest-playwright = "*"
