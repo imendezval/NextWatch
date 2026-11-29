@@ -129,3 +129,28 @@ stages:
     metrics:
       - data/features/manifest.json:
           cache: false
+
+  cluster:
+    cmd: python -m apps.cluster.experiments
+    deps:
+      - apps/cluster/experiments.py
+      - apps/features/io.py
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_keywords.parquet
+    params:
+      - cluster
+      - features.weights
+    outs:
+      - data/features/clusters.parquet
+      - docs/experiments/E002_cards.md:
+          cache: false
+    metrics:
+      - data/features/cluster_metrics.json:
+          cache: false
+    plots:
+      - docs/experiments/E002_umap.png:
+          cache: false

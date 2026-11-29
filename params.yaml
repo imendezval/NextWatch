@@ -50,3 +50,31 @@ features:
     min_films: 2
   pop:
     n_bins: 5
+
+cluster:
+  seed: 0                  # first K-means seed; also the SVD, UMAP and sample seed
+  svd_dim: 100
+  ks: [16, 32, 64, 128]
+  n_seeds: 5               # seeds seed .. seed+n_seeds-1, n_init=1 each
+  silhouette_sample: 5000
+  small_cluster: 20        # clusters below this many films count as small
+  choice:                  # K qualifies when ARI >= min_ari and no cluster > max_share
+    min_ari: 0.6
+    max_share: 0.10
+    tie_tol: 0.02          # ARI within this of the best is a tie; silhouette decides
+  hdbscan:
+    dims: [30, 100]        # SVD prefix lengths HDBSCAN is run on
+    min_cluster_size: 30
+    min_samples: 10
+  cards:
+    n_genres: 3
+    n_keywords: 5
+    n_titles: 5
+    min_keyword_films: 10  # keyword must be on this many catalog films
+    min_cluster_keyword_films: 3
+    max_full_k: 64         # more clusters than this: show the largest and smallest
+    n_largest: 20
+    n_smallest: 10
+  umap:
+    n_neighbors: 15
+    min_dist: 0.1

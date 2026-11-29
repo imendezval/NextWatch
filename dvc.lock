@@ -279,3 +279,99 @@ stages:
       hash: md5
       md5: 01ac5809e6b8a991e9d0a09f97fe9d5e
       size: 1165
+  cluster:
+    cmd: python -m apps.cluster.experiments
+    deps:
+    - path: apps/cluster/experiments.py
+      hash: md5
+      md5: 7f61a06d3906b9280c2a0f13811a923b
+      size: 20273
+    - path: apps/features/io.py
+      hash: md5
+      md5: d008616f371c06a5f62bc838439c390e
+      size: 4267
+    - path: data/curated/catalog.parquet
+      hash: md5
+      md5: 60066498f3e992f76cbfb75e6a6278f3
+      size: 180908
+    - path: data/curated/movie_genres.parquet
+      hash: md5
+      md5: cd38b34aeef0fe3508dfdac709fad27a
+      size: 963477
+    - path: data/curated/movie_keywords.parquet
+      hash: md5
+      md5: fa9001b58c16ee038bf3ec2093131736
+      size: 2374926
+    - path: data/curated/movies.parquet
+      hash: md5
+      md5: ee42748b7996677359ec0ab4f1d84bd6
+      size: 11481801
+    - path: data/features/item_vectors.npz
+      hash: md5
+      md5: 6adb5941596af367ecd52dcfb3d3cca7
+      size: 4869489
+    - path: data/features/manifest.json
+      hash: md5
+      md5: 01ac5809e6b8a991e9d0a09f97fe9d5e
+      size: 1165
+    params:
+      params.yaml:
+        cluster:
+          seed: 0
+          svd_dim: 100
+          ks:
+          - 16
+          - 32
+          - 64
+          - 128
+          n_seeds: 5
+          silhouette_sample: 5000
+          small_cluster: 20
+          choice:
+            min_ari: 0.6
+            max_share: 0.1
+            tie_tol: 0.02
+          hdbscan:
+            dims:
+            - 30
+            - 100
+            min_cluster_size: 30
+            min_samples: 10
+          cards:
+            n_genres: 3
+            n_keywords: 5
+            n_titles: 5
+            min_keyword_films: 10
+            min_cluster_keyword_films: 3
+            max_full_k: 64
+            n_largest: 20
+            n_smallest: 10
+          umap:
+            n_neighbors: 15
+            min_dist: 0.1
+        features.weights:
+          text: 1.0
+          genre: 0.6
+          people: 0.8
+          era: 0.3
+          runtime: 0.1
+          origin: 0.3
+          collection: 0.4
+          pop: 0.1
+    outs:
+    - path: data/features/cluster_metrics.json
+      hash: md5
+      md5: 5be7168c130d8fca765af71be667ee4f
+      size: 3508
+    - path: data/features/clusters.parquet
+      hash: md5
+      md5: 97b75064b3b0d405518906a57bce3a65
+      size: 132939
+    - path: docs/experiments/E002_cards.md
+      hash: md5
+      md5: b7c3fb77baeab69ca7236607a5d8cc99
+      size: 6272
+    - path: docs/experiments/E002_umap.png
+      hash: md5
+      md5: 2547250ac03cd9e0c488bfaa85f176fe
+      size: 120209
