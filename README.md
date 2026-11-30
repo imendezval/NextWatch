@@ -8,8 +8,10 @@ Four gestures:
 
 - **Right**: seen it and liked it.
 - **Left**: seen it and didn't like it.
-- **Up**: add to watchlist.
-- **Down**: skip.
+- **Up**: haven't seen it, want to see it (adds it to the watchlist).
+- **Down**: haven't seen it, not for me.
+
+Plus two buttons: **Skip** (not sure; the film may come back later) and **Undo**.
 
 **Status:** Phase 0 (data foundation). See [docs/ROADMAP.md](docs/ROADMAP.md) for the build plan and [docs/DECISIONS.md](docs/DECISIONS.md) for the decision log.
 
@@ -31,6 +33,33 @@ Four gestures:
 4. Set `TMDB_READ_ACCESS_TOKEN` in `.env` to your TMDB "API Read Access Token". You can find it at https://www.themoviedb.org/settings/api.
 
 If `TMDB_READ_ACCESS_TOKEN` is empty, the client sends no auth header. This only works behind a proxy that injects the header.
+
+## Try it
+
+The Phase 4 swipe app runs locally for one person. Data stays in a local SQLite file (`data/app/nextwatch.db`, gitignored).
+
+1. Restore the curated catalog. It is not in git, so copy the curated Parquet files into `data/curated/` from the project data snapshot, or run `dvc pull` once the DVC remote is set up:
+
+   ```bash
+   mkdir -p data/curated && cp /path/to/snapshot/data/curated/*.parquet data/curated/
+   ```
+
+2. Run `pixi install`, then `pixi run app`, and open http://127.0.0.1:8000 . The app creates and migrates the database on startup.
+3. Settings come from environment variables. Defaults are in `apps/api/settings.py`: `NEXTWATCH_DB_URL`, `NEXTWATCH_CURATED_DIR`, `NEXTWATCH_SKIP_RESURFACE_DAYS` (30) and `NEXTWATCH_SKIP_MAX_RESURFACES` (2).
+4. Gestures:
+
+   | Gesture | Action |
+   |---|---|
+   | → | Liked, seen it |
+   | ← | Didn't like, seen it |
+   | ↑ or heart | Want to see, haven't seen it |
+   | ↓ | Not for me, haven't seen it |
+   | Skip button or `S` | Not sure; may come back after 30 days, at most twice |
+   | Undo or Backspace | Undo the last swipe |
+
+5. Tests: `pixi run test` (unit and API) and `pixi run test-ui` (Playwright smoke test). On your own machine, run `pixi run playwright install chromium` once first, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a Chromium binary.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Main tasks
 

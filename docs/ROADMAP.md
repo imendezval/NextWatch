@@ -572,9 +572,9 @@ Next step:
 | M3.3 Sentence embeddings test | ◐ embeddings + side-by-side done; winner pending M2.R (TF-IDF default) | |
 | M3.4 Clustering experiments | ☑ (no clear structure) | |
 | M3.5 Clustering utility test | ◐ code + item-only check done; verdict pending M2.R | |
-| M4.1 Database schema and migrations | ☐ | |
-| M4.2 API | ☐ | |
-| M4.3 One-page swipe UI | ☐ | |
+| M4.1 Database schema and migrations | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
+| M4.2 API | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
+| M4.3 One-page swipe UI | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
 | M4.4 Dogfooding | ☐ | |
 | M5.1 Multi-interest profile | ☐ | |
 | M5.2 History source P(seen) | ☐ | |
