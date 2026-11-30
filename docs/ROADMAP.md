@@ -571,9 +571,9 @@ Next step:
 | M3.3 Sentence embeddings test | ☐ | |
 | M3.4 Clustering experiments | ☐ | |
 | M3.5 Clustering utility test | ☐ | |
-| M4.1 Database schema and migrations | ☑ | [#3](https://github.com/imendezval/NextWatch/pull/3) |
-| M4.2 API | ☑ | [#3](https://github.com/imendezval/NextWatch/pull/3) |
-| M4.3 One-page swipe UI | ☑ | [#3](https://github.com/imendezval/NextWatch/pull/3) |
+| M4.1 Database schema and migrations | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
+| M4.2 API | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
+| M4.3 One-page swipe UI | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
 | M4.4 Dogfooding | ☐ | |
 | M5.1 Multi-interest profile | ☐ | |
 | M5.2 History source P(seen) | ☐ | |
