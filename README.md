@@ -8,8 +8,10 @@ Four gestures:
 
 - **Right**: seen it and liked it.
 - **Left**: seen it and didn't like it.
-- **Up**: add to watchlist.
-- **Down**: skip.
+- **Up**: haven't seen it, want to see it (adds it to the watchlist).
+- **Down**: haven't seen it, not for me.
+
+Plus two buttons: **Skip** (not sure; the film may come back later) and **Undo**.
 
 **Status:** Phase 0 (data foundation). See [docs/ROADMAP.md](docs/ROADMAP.md) for the build plan and [docs/DECISIONS.md](docs/DECISIONS.md) for the decision log.
 

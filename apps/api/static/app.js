@@ -3,6 +3,9 @@
 'use strict';
 {
 const APP_NAME = 'Cornpop';
+// TODO(tmdb-logo): /static/tmdb.svg is a stand-in (the simple-icons TMDB mark), not an official asset. Replace it with an
+// unmodified official logo from https://www.themoviedb.org/about/logos-attribution (blue_short or blue_square).
+// TMDB's rules: use an approved logo as-is, keep it less prominent than the app's own logo, and keep this notice next to it.
 const TMDB_NOTICE = 'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 const OB_FINISH_MIN = 15;     // "I'm done" appears once this many onboarding films are resolved
 const DECK_BUFFER = 10;       // keep at least this many cards buffered on Tonight
