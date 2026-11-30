@@ -1,0 +1,19 @@
+movie_id,keyword_id,keyword_name
+1,1001,rebellion
+1,1002,space opera
+2,1001,rebellion
+2,1002,space opera
+3,1001,rebellion
+3,1002,space opera
+4,1003,toy
+4,1004,friendship
+5,1003,toy
+5,1004,friendship
+6,1005,hitman
+6,1006,nonlinear timeline
+7,1005,hitman
+7,1007,heist
+8,1008,paris france
+9,1008,paris france
+9,1009,world war i
+12,1010,haunted house

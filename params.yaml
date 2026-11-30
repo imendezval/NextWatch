@@ -14,8 +14,106 @@ catalog:
   top_popular_pages: 500
   rate_per_sec: 10
   language: en-US
-  version: v1
-  target_size: 15000
+  version: v1.1
+  target_size: 20000
   min_runtime: 40
   lang_groups_top_n: 10
   stratify_alpha: 0.5
+  guarantee_popular: true
+  report: docs/reports/catalog_v1_1.md
+
+features:
+  version: f1
+  weights:           # block weights; dot product = weighted sum of block cosines
+    text: 1.0
+    genre: 0.6
+    people: 0.8
+    era: 0.3
+    runtime: 0.1
+    origin: 0.3
+    collection: 0.4
+    pop: 0.1          # D3/D4: popularity and vote_average are low-weight signals
+  text:
+    max_features: 20000
+    min_df: 2
+    max_df: 0.5
+  people:
+    top_cast: 5
+    min_df: 2         # a person in a single film adds nothing
+  era:
+    sigma_years: 8
+  runtime:
+    edges: [40, 80, 90, 100, 110, 120, 135, 150, 180]
+  origin:
+    min_count: 5
+  collection:
+    min_films: 2
+  pop:
+    n_bins: 5
+
+embed:                  # sentence-embedding text block (M3.3)
+  model: sentence-transformers/all-MiniLM-L6-v2
+  batch_size: 64
+
+cluster:
+  seed: 0                  # first K-means seed; also the SVD, UMAP and sample seed
+  svd_dim: 100
+  ks: [16, 32, 64, 128]
+  n_seeds: 5               # seeds seed .. seed+n_seeds-1, n_init=1 each
+  silhouette_sample: 5000
+  small_cluster: 20        # clusters below this many films count as small
+  choice:                  # K qualifies when ARI >= min_ari and no cluster > max_share
+    min_ari: 0.6
+    max_share: 0.10
+    tie_tol: 0.02          # ARI within this of the best is a tie; silhouette decides
+  hdbscan:
+    dims: [30, 100]        # SVD prefix lengths HDBSCAN is run on
+    min_cluster_size: 30
+    min_samples: 10
+  cards:
+    n_genres: 3
+    n_keywords: 5
+    n_titles: 5
+    min_keyword_films: 10  # keyword must be on this many catalog films
+    min_cluster_keyword_films: 3
+    max_full_k: 64         # more clusters than this: show the largest and smallest
+    n_largest: 20
+    n_smallest: 10
+  umap:
+    n_neighbors: 15
+    min_dist: 0.1
+
+recsys:
+  text_source: tfidf    # text block the diversified policy wraps: tfidf | embeddings (winner pending M2.R)
+  diversify:
+    pool_factor: 5      # kNN pool = n * pool_factor before the per-cluster cap
+    max_per_cluster: 3  # cards per cluster in a deck
+  knn:                  # profile weight per action (positive centroid only)
+    like: 1.0
+    watchlist: 0.5
+  genre:                # genre baseline weight per action
+    like: 1.0
+    watchlist: 0.5
+    dislike: -1.0
+    not_for_me: -0.5
+
+seed_lists:             # M3.5 item-only check on seed films
+  n_seeds: 500
+  seed: 0
+  n: 20
+  n_boot: 1000
+
+eval:                   # M2.R: real-data evaluation, derived from MovieLens (research use only)
+  movielens_zip: data/external/movielens/ml-latest-small.zip
+  variant: ml-latest-small
+  n_users: 2000         # users sampled (seeded) from those with usable data
+  seed: 42              # user sample, simulated sessions and bootstrap
+  cutoff_quantile: 0.8  # per-user time split: 80% of ratings are history
+  min_ratings: 20       # catalog ratings a user needs to be evaluated
+  like_threshold: 4.0
+  dislike_threshold: 2.5
+  batch_size: 20        # cards per round in session mode
+  n_rounds: 5
+  k: 20                 # list length in ranking mode
+  n_boot: 1000
+  policies: [random, popularity, genre, knn-tfidf, knn-embeddings, knn-diverse]
