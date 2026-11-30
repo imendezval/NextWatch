@@ -1,0 +1,21 @@
+ingest:
+  ids_file: data/interim/candidate_ids.parquet
+  rate_per_sec: 10   # hard ceiling: TMDB politeness limit
+  workers: 3
+  language: en-US
+
+catalog:
+  source: discover_year   # fallback: files.tmdb.org export is blocked here
+  year_from: 1920
+  year_to: 2026
+  pages_per_year: 25      # 20 films/page -> at most 500 per year
+  min_votes: 20           # data-quality floor, not a quality judgement
+  pop_floor: 0.0          # junk is already removed by min_votes
+  top_popular_pages: 500
+  rate_per_sec: 10
+  language: en-US
+  version: v1
+  target_size: 15000
+  min_runtime: 40
+  lang_groups_top_n: 10
+  stratify_alpha: 0.5

@@ -1,0 +1,186 @@
+schema: '2.0'
+stages:
+  catalog_ids:
+    cmd: python -m apps.ingest.catalog_ids --year-from 1920 --year-to 2026 
+      --pages-per-year 25 --min-votes 20 --pop-floor 0.0 --top-popular-pages 500
+      --rate 10 --language en-US --out-dir data/interim
+    deps:
+    - path: apps/ingest/catalog_ids.py
+      hash: md5
+      md5: 534d955f86e4713bb7eed8af5c30cbcd
+      size: 9277
+    - path: apps/ingest/client.py
+      hash: md5
+      md5: 6cf509437debd2667992ad26150d44ce
+      size: 6057
+    params:
+      params.yaml:
+        catalog.language: en-US
+        catalog.min_votes: 20
+        catalog.pages_per_year: 25
+        catalog.pop_floor: 0.0
+        catalog.rate_per_sec: 10
+        catalog.top_popular_pages: 500
+        catalog.year_from: 1920
+        catalog.year_to: 2026
+    outs:
+    - path: data/interim/candidate_ids.parquet
+      hash: md5
+      md5: 8dae8f9f1c947cf47eb5f32b08505a3e
+      size: 1225711
+    - path: data/interim/candidate_ids_stats.json
+      hash: md5
+      md5: ea11087db158725c6b5ecc045016eaa8
+      size: 991
+    - path: data/interim/top_popular_ids.parquet
+      hash: md5
+      md5: 5d5fc51dbef75839791414abae04d737
+      size: 120077
+  ingest:
+    cmd: python -m apps.ingest.run --ids-file data/interim/candidate_ids.parquet
+      --rate 10 --workers 3 --language en-US
+    deps:
+    - path: apps/ingest/client.py
+      hash: md5
+      md5: 6cf509437debd2667992ad26150d44ce
+      size: 6057
+    - path: apps/ingest/manifest.py
+      hash: md5
+      md5: 93f3e3ad1793e0d54e435c1e05928a14
+      size: 2656
+    - path: apps/ingest/run.py
+      hash: md5
+      md5: 6a0ac0cf1bd9df3a1b82e7573a59f928
+      size: 11303
+    - path: apps/ingest/writer.py
+      hash: md5
+      md5: 37efd8e55aa09d071daf76b7b3ee2435
+      size: 1079
+    - path: data/interim/candidate_ids.parquet
+      hash: md5
+      md5: 8dae8f9f1c947cf47eb5f32b08505a3e
+      size: 1225711
+    params:
+      params.yaml:
+        ingest.ids_file: data/interim/candidate_ids.parquet
+        ingest.language: en-US
+        ingest.rate_per_sec: 10
+        ingest.workers: 3
+    outs:
+    - path: data/raw/tmdb
+      hash: md5
+      md5: 3917b766f8243025123549ec7cfc0980.dir
+      size: 1228933670
+      nfiles: 35449
+  curate:
+    cmd: python -m apps.ingest.build_curated
+    deps:
+    - path: apps/ingest/build_curated.py
+      hash: md5
+      md5: 5ce4d1eb50f29e144433640d200e3623
+      size: 7176
+    - path: apps/ingest/normalize.py
+      hash: md5
+      md5: e94c415b9c4a66230347f84dc0dd9059
+      size: 7095
+    - path: apps/ingest/schemas.py
+      hash: md5
+      md5: 39956b460e20a4666d6b5882ab61103f
+      size: 7381
+    - path: data/raw/tmdb/_manifest.jsonl
+      hash: md5
+      md5: 508958218f70f74124d8898b3d6c8c4d
+      size: 4332793
+    - path: data/raw/tmdb/movie
+      hash: md5
+      md5: 41f1debf1f53ad018005a671059e0746.dir
+      size: 1224600639
+      nfiles: 35447
+    outs:
+    - path: data/curated/collections.parquet
+      hash: md5
+      md5: 6bc4718b3db0446a8437322c26d31e26
+      size: 256496
+    - path: data/curated/movie_cast.parquet
+      hash: md5
+      md5: 94dd8b631ef98cea1bdca478f8f97ecf
+      size: 30685106
+    - path: data/curated/movie_certifications.parquet
+      hash: md5
+      md5: b48a9258dee8d40f094c08b23e00a3bf
+      size: 2394944
+    - path: data/curated/movie_collection.parquet
+      hash: md5
+      md5: c14adc15e2e4adbde9e570674c4deb17
+      size: 150396
+    - path: data/curated/movie_companies.parquet
+      hash: md5
+      md5: 4ae326c3f0c695de645ea3f58d38adc4
+      size: 1669263
+    - path: data/curated/movie_countries.parquet
+      hash: md5
+      md5: b6d1564c368d696be55d492c7a6b9669
+      size: 802874
+    - path: data/curated/movie_crew.parquet
+      hash: md5
+      md5: 66b0c66ef211afd89af1d39c76e878bd
+      size: 31499644
+    - path: data/curated/movie_genres.parquet
+      hash: md5
+      md5: cd38b34aeef0fe3508dfdac709fad27a
+      size: 963477
+    - path: data/curated/movie_keywords.parquet
+      hash: md5
+      md5: fa9001b58c16ee038bf3ec2093131736
+      size: 2374926
+    - path: data/curated/movie_languages.parquet
+      hash: md5
+      md5: 38a6f9a5982d8dddc80a855d7c918721
+      size: 836055
+    - path: data/curated/movies.parquet
+      hash: md5
+      md5: ee42748b7996677359ec0ab4f1d84bd6
+      size: 11481801
+  catalog:
+    cmd: python -m apps.ingest.catalog --version v1 --target-size 15000 
+      --min-runtime 40 --min-year 1920 --min-votes 20 --lang-groups-top-n 10 
+      --stratify-alpha 0.5 --report docs/reports/catalog_v1.md
+    deps:
+    - path: apps/ingest/catalog.py
+      hash: md5
+      md5: 469a70004b0dceeccbdcc762084a0c8a
+      size: 16644
+    - path: data/curated/movie_genres.parquet
+      hash: md5
+      md5: cd38b34aeef0fe3508dfdac709fad27a
+      size: 963477
+    - path: data/curated/movies.parquet
+      hash: md5
+      md5: ee42748b7996677359ec0ab4f1d84bd6
+      size: 11481801
+    - path: data/interim/top_popular_ids.parquet
+      hash: md5
+      md5: 5d5fc51dbef75839791414abae04d737
+      size: 120077
+    params:
+      params.yaml:
+        catalog.lang_groups_top_n: 10
+        catalog.min_runtime: 40
+        catalog.min_votes: 20
+        catalog.stratify_alpha: 0.5
+        catalog.target_size: 15000
+        catalog.version: v1
+        catalog.year_from: 1920
+    outs:
+    - path: data/curated/catalog.parquet
+      hash: md5
+      md5: 19e78f081395ea9b71300e60f835d8bd
+      size: 128321
+    - path: data/curated/catalog_stats.json
+      hash: md5
+      md5: abde5a80f93434a4c72a1169a3eacfb3
+      size: 12831
+    - path: docs/reports/catalog_v1.md
+      hash: md5
+      md5: e3c096896b235fd8001f6a46b111e5f5
+      size: 3982

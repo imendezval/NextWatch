@@ -1,0 +1,78 @@
+{
+  "id": 9001,
+  "title": "Synthetic Saga: Part Two",
+  "original_title": "Synthetic Saga: Part Two",
+  "overview": "A hand-made fixture movie.",
+  "release_date": "2010-05-14",
+  "runtime": 120,
+  "budget": 1000000,
+  "revenue": 0,
+  "popularity": 12.5,
+  "vote_average": 7.1,
+  "vote_count": 321,
+  "adult": false,
+  "original_language": "en",
+  "status": "Released",
+  "tagline": "The fixture continues.",
+  "homepage": "",
+  "imdb_id": "tt9000001",
+  "poster_path": "/synthetic_poster.jpg",
+  "belongs_to_collection": {
+    "id": 777,
+    "name": "Synthetic Saga Collection",
+    "poster_path": "/saga_poster.jpg",
+    "backdrop_path": null
+  },
+  "production_countries": [
+    {"iso_3166_1": "US", "name": "United States of America"},
+    {"iso_3166_1": "GB", "name": "United Kingdom"}
+  ],
+  "production_companies": [
+    {"id": 11, "name": "Fixture Pictures", "logo_path": "/fp.png", "origin_country": "US"},
+    {"id": 12, "name": "Placeholder Films", "logo_path": null, "origin_country": ""},
+    {"id": 11, "name": "Fixture Pictures", "logo_path": "/fp.png", "origin_country": "US"},
+    {"id": 13, "name": "Mock Studios", "logo_path": null, "origin_country": "GB"}
+  ],
+  "spoken_languages": [
+    {"english_name": "English", "iso_639_1": "en", "name": "English"},
+    {"english_name": "French", "iso_639_1": "fr", "name": "Français"}
+  ],
+  "release_dates": {
+    "results": [
+      {
+        "iso_3166_1": "US",
+        "release_dates": [
+          {
+            "certification": "PG-13",
+            "descriptors": [],
+            "iso_639_1": "",
+            "note": "",
+            "release_date": "2010-05-14T00:00:00.000Z",
+            "type": 3
+          },
+          {
+            "certification": "",
+            "descriptors": [],
+            "iso_639_1": "",
+            "note": "Premiere",
+            "release_date": "2010-05-01T00:00:00.000Z",
+            "type": 1
+          }
+        ]
+      },
+      {
+        "iso_3166_1": "DE",
+        "release_dates": [
+          {
+            "certification": "12",
+            "descriptors": [],
+            "iso_639_1": "de",
+            "note": "Kinostart",
+            "release_date": "2010-05-20T00:00:00.000Z",
+            "type": 3
+          }
+        ]
+      }
+    ]
+  }
+}
