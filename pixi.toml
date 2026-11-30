@@ -18,6 +18,7 @@ typecheck = "mypy apps tests"
 test = 'PYTHONPATH=. pytest tests -m "not ui" -o "markers=ui: Playwright UI smoke tests"'
 test-ui = 'PYTHONPATH=. pytest tests/ui -m ui -o "markers=ui: Playwright UI smoke tests"'
 app = "uvicorn --factory apps.api.main:create_app --host 127.0.0.1 --port 8000"
+app-phone = "bash scripts/app_phone.sh"
 dvc-init = "dvc init"
 dvc-status = "dvc status"
 duckdb = "python scripts/duckdb_sanity.py"

@@ -45,6 +45,7 @@ The Phase 4 swipe app runs locally for one person. Data stays in a local SQLite 
    ```
 
 2. Run `pixi install`, then `pixi run app`, and open http://127.0.0.1:8000 . The app creates and migrates the database on startup.
+   To open it on your phone, run `pixi run app-phone` instead. It binds only to your laptop's Tailscale IP and refuses to start if Tailscale is not running, so the app is never exposed on your local network or the internet.
 3. Settings come from environment variables. Defaults are in `apps/api/settings.py`: `NEXTWATCH_DB_URL`, `NEXTWATCH_CURATED_DIR`, `NEXTWATCH_SKIP_RESURFACE_DAYS` (30) and `NEXTWATCH_SKIP_MAX_RESURFACES` (2).
 4. Gestures:
 
