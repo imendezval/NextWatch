@@ -116,7 +116,7 @@ eval:                   # M2.R: real-data evaluation, derived from MovieLens (re
   n_rounds: 5
   k: 20                 # list length in ranking mode
   n_boot: 1000
-  tail_pct: 0.5         # a film is "tail" when its popularity percentile is below this
+  tail_pct: 0.8         # "tail" = popularity percentile below this. 0.8 = outside the top 20%; at 0.5 only 6% of MovieLens ratings are tail, so the metric is ~0 everywhere
   split_frac: 0.5       # share of sampled users in the tune half (rest is report)
   deck_rounds: 10       # session rounds for Phase 5 deck evaluation
   policies: [random, popularity, genre, knn-tfidf, knn-embeddings, knn-diverse]
@@ -147,7 +147,7 @@ deck:                       # Phase 5 deck policy. Values marked "tuned" are tun
   niche:                    # M5.3b
     enabled: false
     prior_strength: 10
-    prior_u: 0.5
+    prior_u: 0.1            # niche prior = 1 - typical MovieLens user mean pop_pct (~0.9); tuned on MovieLens (research licence)
     beta: 0.5
     min_scale: 0.5
   explore:
