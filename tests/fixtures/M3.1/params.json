@@ -1,0 +1,11 @@
+{
+  "version": "ftest",
+  "weights": {"text": 1.0, "genre": 0.6, "people": 0.8, "era": 0.3, "runtime": 0.1, "origin": 0.3, "collection": 0.4, "pop": 0.1},
+  "text": {"max_features": 20000, "min_df": 1, "max_df": 0.9},
+  "people": {"top_cast": 5, "min_df": 2},
+  "era": {"sigma_years": 8},
+  "runtime": {"edges": [40, 80, 90, 100, 110, 120, 135, 150, 180]},
+  "origin": {"min_count": 2},
+  "collection": {"min_films": 2},
+  "pop": {"n_bins": 3}
+}

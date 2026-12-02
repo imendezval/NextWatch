@@ -1,0 +1,262 @@
+stages:
+  ingest:
+    cmd: python -m apps.ingest.run --ids-file ${ingest.ids_file} --rate ${ingest.rate_per_sec} --workers ${ingest.workers} --language ${ingest.language}
+    deps:
+      - apps/ingest/run.py
+      - apps/ingest/client.py
+      - apps/ingest/writer.py
+      - apps/ingest/manifest.py
+      - data/interim/candidate_ids.parquet
+    params:
+      - ingest.ids_file
+      - ingest.rate_per_sec
+      - ingest.workers
+      - ingest.language
+    outs:
+      - data/raw/tmdb:
+          persist: true
+          cache: true
+
+  curate:
+    cmd: python -m apps.ingest.build_curated
+    deps:
+      - data/raw/tmdb/movie
+      - data/raw/tmdb/_manifest.jsonl
+      - apps/ingest/build_curated.py
+      - apps/ingest/normalize.py
+      - apps/ingest/schemas.py
+    outs:
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_keywords.parquet
+      - data/curated/movie_cast.parquet
+      - data/curated/movie_crew.parquet
+      - data/curated/collections.parquet
+      - data/curated/movie_collection.parquet
+      - data/curated/movie_countries.parquet
+      - data/curated/movie_companies.parquet
+      - data/curated/movie_languages.parquet
+      - data/curated/movie_certifications.parquet
+
+  catalog_ids:
+    cmd: >-
+      python -m apps.ingest.catalog_ids
+      --year-from ${catalog.year_from}
+      --year-to ${catalog.year_to}
+      --pages-per-year ${catalog.pages_per_year}
+      --min-votes ${catalog.min_votes}
+      --pop-floor ${catalog.pop_floor}
+      --top-popular-pages ${catalog.top_popular_pages}
+      --rate ${catalog.rate_per_sec}
+      --language ${catalog.language}
+      --out-dir data/interim
+    deps:
+      - apps/ingest/catalog_ids.py
+      - apps/ingest/client.py
+    params:
+      - catalog.year_from
+      - catalog.year_to
+      - catalog.pages_per_year
+      - catalog.min_votes
+      - catalog.pop_floor
+      - catalog.top_popular_pages
+      - catalog.rate_per_sec
+      - catalog.language
+    outs:
+      - data/interim/candidate_ids.parquet
+      - data/interim/top_popular_ids.parquet
+    metrics:
+      - data/interim/candidate_ids_stats.json:
+          cache: false
+
+  catalog:
+    cmd: >-
+      python -m apps.ingest.catalog
+      --version ${catalog.version}
+      --target-size ${catalog.target_size}
+      --min-runtime ${catalog.min_runtime}
+      --min-year ${catalog.year_from}
+      --min-votes ${catalog.min_votes}
+      --lang-groups-top-n ${catalog.lang_groups_top_n}
+      --stratify-alpha ${catalog.stratify_alpha}
+      --guarantee-popular ${catalog.guarantee_popular}
+      --report ${catalog.report}
+      --compare-to data/curated/catalog_v1.parquet
+    deps:
+      - apps/ingest/catalog.py
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/interim/top_popular_ids.parquet
+    params:
+      - catalog.version
+      - catalog.target_size
+      - catalog.min_runtime
+      - catalog.year_from
+      - catalog.min_votes
+      - catalog.lang_groups_top_n
+      - catalog.stratify_alpha
+      - catalog.guarantee_popular
+      - catalog.report
+    outs:
+      - data/curated/catalog.parquet
+      - ${catalog.report}:
+          cache: false
+    metrics:
+      - data/curated/catalog_stats.json:
+          cache: false
+
+  features:
+    cmd: >-
+      python -m apps.features.build
+      --catalog data/curated/catalog.parquet
+      --curated-dir data/curated
+      --out-dir data/features
+    deps:
+      - apps/features/build.py
+      - apps/features/io.py
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_keywords.parquet
+      - data/curated/movie_cast.parquet
+      - data/curated/movie_crew.parquet
+      - data/curated/movie_countries.parquet
+      - data/curated/movie_collection.parquet
+    params:
+      - features
+    outs:
+      - data/features/item_vectors.npz
+    metrics:
+      - data/features/manifest.json:
+          cache: false
+
+  cluster:
+    cmd: python -m apps.cluster.experiments
+    deps:
+      - apps/cluster/experiments.py
+      - apps/features/io.py
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_keywords.parquet
+    params:
+      - cluster
+      - features.weights
+    outs:
+      - data/features/clusters.parquet
+      - docs/experiments/E002_cards.md:
+          cache: false
+    metrics:
+      - data/features/cluster_metrics.json:
+          cache: false
+    plots:
+      - docs/experiments/E002_umap.png:
+          cache: false
+
+  # M3.5 item-only check. It edits docs/experiments/E002_clustering.md in place
+  # (the SEEDLISTS:E002 block), so E002 is not declared as an out.
+  seed_lists:
+    cmd: python -m apps.eval.seed_lists
+    deps:
+      - apps/eval/seed_lists.py
+      - apps/recsys/diversified.py
+      - apps/recsys/knn.py
+      - apps/features/io.py
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+      - data/features/clusters.parquet
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+    params:
+      - seed_lists
+      - recsys.diversify
+      - features.weights
+    metrics:
+      - data/eval/seed_lists.json:
+          cache: false
+
+  # M3.3 sentence embeddings of the text block. Needs the `embed` pixi
+  # environment and downloads the model on a fresh run.
+  embed:
+    cmd: >-
+      pixi run -e embed python -m apps.features.embed
+      --catalog data/curated/catalog.parquet
+      --curated-dir data/curated
+      --model ${embed.model}
+      --batch-size ${embed.batch_size}
+      --out data/features/text_embeddings.npz
+      --manifest data/features/text_embeddings.json
+    deps:
+      - apps/features/embed.py
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_keywords.parquet
+    params:
+      - embed
+    outs:
+      - data/features/text_embeddings.npz
+    metrics:
+      - data/features/text_embeddings.json:
+          cache: false
+
+  # M2.1 MovieLens -> catalog mapping. The zip is research use only and is
+  # never committed (data/external/ is git-ignored); the coverage report is an
+  # aggregate derived from it.
+  movielens:
+    cmd: >-
+      python -m apps.eval.movielens
+      --zip ${eval.movielens_zip}
+      --catalog data/curated/catalog.parquet
+      --variant ${eval.variant}
+      --min-ratings ${eval.min_ratings}
+      --out data/eval/interactions.parquet
+      --stats data/eval/movielens_coverage.json
+      --report docs/reports/movielens_coverage.md
+    deps:
+      - ${eval.movielens_zip}
+      - apps/eval/movielens.py
+      - data/curated/catalog.parquet
+    params:
+      - eval.movielens_zip
+      - eval.variant
+      - eval.min_ratings
+    outs:
+      - data/eval/interactions.parquet
+      - docs/reports/movielens_coverage.md:
+          cache: false
+    metrics:
+      - data/eval/movielens_coverage.json:
+          cache: false
+
+  # M2.R real-data evaluation of every policy. It edits E000-E003 in place
+  # (the METRICS:E000..E003 blocks), so those docs are not declared as outs.
+  evaluate:
+    cmd: python -m apps.eval.evaluate
+    deps:
+      - apps/eval/evaluate.py
+      - apps/eval/simulator.py
+      - apps/eval/metrics.py
+      - apps/recsys/policy.py
+      - apps/recsys/items.py
+      - apps/recsys/baselines.py
+      - apps/recsys/knn.py
+      - apps/recsys/diversified.py
+      - apps/features/io.py
+      - data/eval/interactions.parquet
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+      - data/features/text_embeddings.npz
+      - data/features/clusters.parquet
+    params:
+      - eval
+      - recsys
+      - features.weights
+    metrics:
+      - data/eval/metrics.json:
+          cache: false

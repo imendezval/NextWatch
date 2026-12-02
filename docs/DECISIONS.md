@@ -1,0 +1,107 @@
+# Decision log
+
+Decisions from `docs/ROADMAP.md` §1, plus later decisions. Each entry has a status (CONFIRMED or PROPOSED) and a source. Update this file in the same PR whenever a decision changes.
+
+## CONFIRMED
+
+### D1 Movies only
+Status: CONFIRMED (27 Nov 2026)
+No TV anywhere: no ingestion, schema, UI or metrics.
+Source: Owner, 27 Nov 2026 (roadmap §1)
+
+### D2 Non-commercial first, paid later
+Status: CONFIRMED (undated in roadmap)
+Use the free TMDB API with attribution now. Keep everything licence-ready for a later commercial TMDB agreement.
+Source: Owner (roadmap §1)
+
+### D3 Popularity is a low-weight signal
+Status: CONFIRMED (undated in roadmap)
+Popularity is one of many signals, in its own small feature block with a tunable weight. It is never a target. History-mode weighting is open question Q3.
+Source: Owner (roadmap §1)
+
+### D4 TMDB ratings are a weak signal
+Status: CONFIRMED (undated in roadmap)
+`vote_average` is stored, given low weight, never used as a target, and not shown on cards.
+Source: Owner (roadmap §1)
+
+### D5 Two goals, one deck
+Status: CONFIRMED (undated in roadmap)
+(a) Rebuild the user's viewing history, (b) recommend unseen films. The goals have separate objectives but share one deck.
+Source: Owner and master plan (roadmap §1)
+
+### D6 Minimalist app
+Status: CONFIRMED (27 Nov 2026)
+One deck screen, one lists screen, one settings screen. Four gestures plus two buttons.
+Source: Owner, 27 Nov 2026 (roadmap §1)
+
+### D7 Gestures
+Status: SUPERSEDED by D11 (29 Nov 2026)
+Right = seen and liked. Left = seen and didn't like. Up = watchlist. Down = skip. Plus a "less like this" button and an undo button. The buttons were added in the roadmap, see Q2 and roadmap §10.
+Source: Owner (roadmap §1, §2.1)
+
+### D8 Item clustering stays a research track
+Status: CONFIRMED (undated in roadmap)
+Clustering ships only where it measurably helps (diversity, cold start, explanations) over plain nearest neighbours.
+Source: Master plan D005 (roadmap §1)
+
+### D9 Milestones have gates, not dates
+Status: CONFIRMED (undated in roadmap)
+Source: This plan (roadmap §1)
+
+### D10 TMDB auth: v4 read token as Bearer header
+Status: CONFIRMED (28 Nov 2026)
+The v4 read access token (`TMDB_READ_ACCESS_TOKEN`) is sent as an `Authorization: Bearer` header. It is optional. When unset, no auth header is sent, which is only useful in environments where a proxy injects the header. The `api_key` query parameter is not used.
+Source: Owner decision recorded with M0.1, 28 Nov 2026 (implemented in M0.2, roadmap §5)
+
+### D11 Gestures: the 2×2 contract
+Status: CONFIRMED (29 Nov 2026)
+Right = seen and liked. Left = seen and didn't like. Up = haven't seen, want to see (watchlist). Down = haven't seen, not for me (`not_for_me`, a weaker negative than dislike). Skip and Undo are buttons. There is no separate "less like this" button. Supersedes D7 and answers Q2.
+Source: Owner, 29 Nov 2026 (Cornpop prototype; built in Phase 4, PR #3)
+
+## PROPOSED
+
+Open questions from `docs/ROADMAP.md` §10. Each stays PROPOSED until the owner answers. The default applies until then.
+
+- **Q1** Left = "seen, didn't like". People used to Tinder may swipe left on films they never saw. Keep it as is, with labels and undo to catch it? Default until answered: Keep it as is (now D11), with labels and undo to catch it, and review in M4.4.
+- **Q3** Popularity strongly predicts having seen a film, but only weakly predicts liking it. Allow a higher popularity weight inside the history P(seen) model, while keeping it low for discovery? Default until answered: Allowed in P(seen) only, tuned in the harness. Discovery stays low.
+- **Q4** Catalog target size and eligibility: languages, earliest year, minimum runtime? Default until answered: 15k films, all languages (stratified), from 1920, at least 40 minutes.
+- **Q5** Do you have a Letterboxd or IMDb export for personal ground truth (M2.4)? Default until answered: Skip M2.4 if not.
+- **Q6** Which private bucket for the DVC remote and backups (R2, B2 or S3)? Default until answered: Cloudflare R2 (free tier).
+- **Q7** Auth for the beta: invite code plus password, or a hosted sign-in? Default until answered: Invite code plus password.
+
+Decisions made on the owner's behalf during Phase 4 (PR #3). Each stays PROPOSED until the owner confirms or changes it.
+
+### D12 Heart commits to the watchlist
+Status: PROPOSED (29 Nov 2026)
+The heart on a deck card commits `watchlist` and the card flies up, like ↑. It is not a toggle as in the prototype.
+Source: Run B, made on the owner's behalf (PR #3)
+
+### D13 Skip is a quieter button; skipped films resurface
+Status: PROPOSED (29 Nov 2026)
+Skip is a separate, quieter button (key S). A skipped film may resurface after 30 days, at most twice. These settings are env vars in `apps/api/settings.py` (`NEXTWATCH_SKIP_RESURFACE_DAYS`, `NEXTWATCH_SKIP_MAX_RESURFACES`), not `params.yaml`.
+Source: Run B, made on the owner's behalf (PR #3)
+
+### D14 Onboarding: 30-film taste baseline
+Status: PROPOSED (29 Nov 2026)
+10 genre groups × 3 eras (≤1979, 1980–99, 2000+), best-known film per cell by vote_count, one per collection. Skipping an onboarding film counts toward the 30, and it can resurface in the normal deck after 30 days. "I'm done, show me my picks" (shown from 15) ends onboarding for good, via `users.onboarded_at`. Known gap: all 30 are English-language.
+Source: Owner likes the prototype's 30-film baseline (29 Nov 2026); selection rule by Run B (PR #3)
+
+### D15 Impressions are logged when served
+Status: PROPOSED (29 Nov 2026)
+An impression is logged when `/deck` or `/onboarding` serves a card (including prefetched cards), not when it is rendered. A card put back by undo reuses its impression.
+Source: Run B, made on the owner's behalf (PR #3)
+
+### D16 Event semantics: watchlist removal and re-rating
+Status: PROPOSED (29 Nov 2026)
+`watchlist_remove` resolves the film: it never returns to the deck, and its preference stays unchanged. `supersedes_event_id` is accepted only on undo and on the four re-rating actions.
+Source: Run B, made on the owner's behalf (PR #3)
+
+### D17 Phase 4 UI scope
+Status: PROPOSED (29 Nov 2026)
+The Tonight tab is the deck straight away. The prototype's filter form (genres, age rating, services), scores, streaming, "Because you liked", tags, reset and history are dropped. Settings has the user's name and counts, How swiping works, a privacy note, Sign out, and the TMDB attribution. The "Cornpop" name is kept in the UI, set by one `APP_NAME` constant in `app.js`.
+Source: Run B, made on the owner's behalf (PR #3)
+
+### D18 pytest-playwright from PyPI
+Status: PROPOSED (29 Nov 2026)
+pytest-playwright comes from PyPI because the conda-forge playwright 1.65.2 driver can't launch Chromium. pixi needs `conda-pypi-map = false` because it can't fetch its mapping file through the cloud proxy, so PyPI pytest 9.2 shadows conda pytest 9.0.3 (still inside the pin).
+Source: Run B (PR #3)

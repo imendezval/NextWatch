@@ -1,0 +1,26 @@
+movie_id,person_id,job
+1,100,Director
+1,100,Screenplay
+1,300,Original Music Composer
+1,398,Producer
+2,104,Director
+2,100,Story
+2,300,Original Music Composer
+3,105,Director
+3,100,Story
+3,300,Original Music Composer
+4,101,Director
+4,101,Screenplay
+4,301,Original Music Composer
+5,101,Director
+5,106,Writer
+5,301,Original Music Composer
+6,102,Director
+6,102,Writer
+7,102,Director
+7,102,Screenplay
+8,103,Director
+8,302,Original Music Composer
+9,103,Director
+9,302,Original Music Composer
+12,107,Director
