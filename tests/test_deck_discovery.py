@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 import scipy.sparse as sp  # type: ignore[import-untyped]
 
-import apps.recsys.deck.discovery as discovery_mod
 from apps.eval.simulator import SimUser, rank_for_user, run_session
 from apps.features.io import ItemVectors, normalized_rows
 from apps.recsys.baselines import PopularityPolicy
@@ -14,6 +13,7 @@ from apps.recsys.deck.discovery import (
     discovery_scores,
 )
 from apps.recsys.deck.profile import ProfileParams, build_profile
+from apps.recsys.deck.similarity import AnchorSimilarity
 from apps.recsys.items import ItemIndex
 from apps.recsys.knn import KnnPolicy
 from apps.recsys.policy import Action, Card, UserState
@@ -324,7 +324,7 @@ def test_policy_contract_via_simulator() -> None:
     assert ranked[0] == 2 and not set(ranked) & {1, 3}
 
 
-# ----------------------------------------- pruned ranking == full scoring
+# ------------------------------------------------- rank == sorted scores
 
 
 def _clustered(n_per: int = 400) -> tuple[ItemIndex, sp.csr_matrix, np.ndarray]:
@@ -350,51 +350,53 @@ def _full_order(
     return [(int(cand[i]), float(score[i])) for i in order]
 
 
-def test_rank_matches_scoring_every_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rank_matches_sorted_discovery_scores() -> None:
     items, Xn, _ = _clustered()
     rng = np.random.default_rng(4)
     src = DiscoverySource(items, Xn, DiscoveryParams(w_pop=0.2))
-    evaluated: list[int] = []
-    real = discovery_mod._penalty
-
-    def spy(*args, **kwargs):  # type: ignore[no-untyped-def]
-        evaluated.append(len(args[3]))
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(discovery_mod, "_penalty", spy)
-    pruned = 0
-    for trial in range(6):
+    for trial in range(4):
         # Likes in cluster 0 (and 1 on odd trials); dislikes in clusters 1-2.
         likes = rng.choice(400, 12, replace=False) + 1
         if trial % 2:
             likes = np.concatenate([likes, rng.choice(400, 12, replace=False) + 401])
-        dis = rng.choice(800, 10, replace=False) + 401
-        dis = np.setdiff1d(dis, likes)
+        dis = np.setdiff1d(rng.choice(800, 10, replace=False) + 401, likes)
         nfm = rng.choice(1200, 5, replace=False) + 1
         fb: list[tuple[int, Action]] = [(int(m), L) for m in likes]
-        fb += [(int(m), D) for m in dis if m not in likes]
+        fb += [(int(m), D) for m in dis]
         fb += [(int(m), N) for m in nfm if m not in likes and m not in dis]
         state = _state(fb, 1200)
         for n, scale in ((5, 1.0), (20, 0.5), (1, 1.0)):
-            evaluated.clear()
             got = src.rank(state, n, scale)
-            used = sum(evaluated)
             assert [(c.movie_id, c.score) for c in got] == _full_order(
                 src, state, n, scale
             )
-            pruned += used < len(state.candidates())
-    assert pruned > 0  # the bound did skip work on at least some runs
 
 
-def test_rank_matches_when_penalty_hits_every_candidate() -> None:
-    # Everything near the anchors: the bound never prunes, all rows scored.
+def test_discovery_scores_match_naive_formula() -> None:
     items, Xn, _ = _clustered(100)
-    fb: list[tuple[int, Action]] = [(i, D) for i in range(1, 30)]
-    fb += [(i, L) for i in range(101, 106)]
-    src = DiscoverySource(items, Xn)
+    fb: list[tuple[int, Action]] = [(i, L) for i in range(1, 9)]
+    fb += [(i, D) for i in range(101, 111)] + [(i, N) for i in range(201, 206)]
     state = _state(fb, 300)
-    got = src.rank(state, 10)
-    assert [(c.movie_id, c.score) for c in got] == _full_order(src, state, 10, 1.0)
+    params = DiscoveryParams(alpha=0.3, radius_penalty=0.7, w_pop=0.15)
+    profile = build_profile(state, items, Xn, ProfileParams(), 0)
+    rows = items.rows(state.candidates())
+    got = discovery_scores(profile, items, Xn, params, rows, 0.8)
+    assert np.array_equal(
+        got,
+        discovery_scores(profile, items, Xn, params, rows, 0.8, AnchorSimilarity(Xn)),
+    )
+    cos = np.asarray((Xn[rows] @ Xn[profile.neg_rows].T).todense(), dtype=np.float64)
+    pen = (
+        profile.neg_weights
+        * (
+            params.alpha * np.maximum(cos, 0)
+            + params.radius_penalty * (cos >= profile.neg_radii)
+        )
+    ).max(axis=1)
+    interest = (Xn[rows] @ profile.interests.T.astype(np.float32)).max(axis=1)
+    want = interest - pen + 0.15 * 0.8 * items.popularity_pct[rows]
+    assert profile.neg_rows.size == 15
+    assert np.abs(got - want).max() < 1e-5
 
 
 def test_profile_params_are_used() -> None:
@@ -421,14 +423,10 @@ def test_from_cfg() -> None:
     assert DiscoveryParams.from_cfg(asdict(DiscoveryParams())) == DiscoveryParams()
     cfg = {"alpha": 0.25, "radius_penalty": 2, "w_pop": 0.05}
     assert DiscoveryParams.from_cfg(cfg) == DiscoveryParams(0.25, 2, 0.05)
-    # The tuning grid is ignored ...
-    with_grid = {**asdict(DiscoveryParams()), "w_pop_grid": [0.0, 0.05, 0.1]}
-    assert DiscoveryParams.from_cfg(with_grid) == DiscoveryParams()
-    # ... any other unknown key is an error.
     with pytest.raises(ValueError, match="unknown"):
         DiscoveryParams.from_cfg({"w_popp": 0.1})
-    with pytest.raises(ValueError, match="w_popp"):
-        DiscoveryParams.from_cfg({"w_pop_grid": [0.1], "w_popp": 0.1})
+    with pytest.raises(ValueError, match="w_pop_grid"):
+        DiscoveryParams.from_cfg({"w_pop_grid": [0.0, 0.05, 0.1]})
     for bad in ({"alpha": -1}, {"w_pop": -0.1}, {"radius_penalty": "x"}):
         with pytest.raises(ValueError):
             DiscoveryParams.from_cfg(bad)

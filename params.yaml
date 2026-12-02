@@ -144,7 +144,6 @@ deck:                       # Phase 5 deck policy. Values marked "tuned" are tun
     alpha: 0.5
     radius_penalty: 1.0
     w_pop: 0.1
-    w_pop_grid: [0.0, 0.05, 0.1, 0.2, 0.4]
   niche:                    # M5.3b
     enabled: false
     prior_strength: 10

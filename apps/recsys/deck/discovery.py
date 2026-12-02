@@ -29,11 +29,9 @@ from apps.recsys.deck.profile import (
     build_profile,
     interest_scores,
 )
+from apps.recsys.deck.similarity import AnchorSimilarity
 from apps.recsys.items import ItemIndex
 from apps.recsys.policy import Card, UserState
-
-# Tuning grid that lives in `deck.discovery` for now; not a parameter.
-_IGNORED_KEYS = frozenset({"w_pop_grid"})
 
 
 @dataclass(frozen=True)
@@ -52,11 +50,10 @@ class DiscoveryParams:
 
     @classmethod
     def from_cfg(cls, cfg: Mapping[str, Any]) -> DiscoveryParams:
-        """Build from the `deck.discovery` dict. The tuning grid `w_pop_grid`
-        is ignored; any other unknown key or a negative value is a ValueError.
-        Missing keys keep their defaults."""
+        """Build from the `deck.discovery` dict; ValueError on unknown keys or
+        negative values. Missing keys keep their defaults."""
         known = {f.name for f in fields(cls)}
-        unknown = sorted(set(cfg) - known - _IGNORED_KEYS)
+        unknown = sorted(set(cfg) - known)
         if unknown:
             raise ValueError(f"unknown discovery params: {unknown}")
         p = cls(**{k: v for k, v in cfg.items() if k in known})
@@ -67,38 +64,25 @@ class DiscoveryParams:
         return p
 
 
-def _anchor_matrix(profile: TasteProfile, Xn: sp.csr_matrix) -> np.ndarray | None:
-    """Negative anchors as a dense (d, n_anchors) matrix in Xn's dtype, or None
-    without anchors. Sparse x dense is about twice as fast as sparse x sparse
-    here (the cosines to anchors are mostly nonzero), and this side is small."""
-    if len(profile.neg_rows) == 0:
-        return None
-    return np.asarray(Xn[profile.neg_rows].T.toarray())
-
-
 def _penalty(
     profile: TasteProfile,
-    Xn: sp.csr_matrix,
-    anchors: np.ndarray | None,
+    sim: AnchorSimilarity,
     rows: np.ndarray,
     params: DiscoveryParams,
 ) -> np.ndarray:
     """Negative-anchor penalty of each row, float64; zeros without anchors.
     Always >= 0 (weights and params are validated non-negative)."""
-    if anchors is None or len(rows) == 0:
+    if len(profile.neg_rows) == 0 or len(rows) == 0:
         return np.zeros(len(rows), dtype=np.float64)
-    # Slicing copies, so a large `rows` is cheaper to score over the whole
-    # catalog and index afterwards (same trade-off as `interest_scores`).
-    if 4 * len(rows) >= Xn.shape[0]:
-        sims = np.asarray(Xn @ anchors)[rows]
-    else:
-        sims = np.asarray(Xn[rows] @ anchors)
-    sims = sims.astype(np.float64)
-    per_anchor = profile.neg_weights[None, :] * (
-        params.alpha * np.maximum(sims, 0.0)
-        + params.radius_penalty * (sims >= profile.neg_radii[None, :])
-    )
-    return np.asarray(per_anchor.max(axis=1), dtype=np.float64)
+    sims = sim.sims(profile.neg_rows, rows)
+    # In place on the (rows x anchors) block: w_j * (alpha * max(c, 0)
+    # + radius_penalty * [c >= r_j]).
+    inside = sims >= profile.neg_radii[None, :]
+    np.maximum(sims, 0.0, out=sims)
+    sims *= params.alpha
+    sims += params.radius_penalty * inside
+    sims *= profile.neg_weights[None, :]
+    return np.asarray(sims.max(axis=1), dtype=np.float64)
 
 
 def discovery_scores(
@@ -108,15 +92,20 @@ def discovery_scores(
     params: DiscoveryParams,
     cand_rows: np.ndarray,
     w_pop_scale: float = 1.0,
+    sim: AnchorSimilarity | None = None,
 ) -> np.ndarray:
     """Discovery score of each candidate row, float64, not rounded.
 
     interest_scores - penalty + w_pop * w_pop_scale * popularity_pct. With no
-    interests the first term is 0; with no anchors the penalty is 0.
+    interests the first term is 0; with no anchors the penalty is 0. Pass a
+    prebuilt `sim` (from the same Xn) to avoid rebuilding it on every call.
     """
     rows = np.asarray(cand_rows, dtype=np.int64)
     interest = interest_scores(profile, Xn, rows)
-    penalty = _penalty(profile, Xn, _anchor_matrix(profile, Xn), rows, params)
+    if len(profile.neg_rows):
+        penalty = _penalty(profile, sim or AnchorSimilarity(Xn), rows, params)
+    else:
+        penalty = np.zeros(len(rows), dtype=np.float64)
     bonus = params.w_pop * w_pop_scale * items.popularity_pct[rows]
     return interest - penalty + bonus
 
@@ -145,6 +134,7 @@ class DiscoverySource:
             raise ValueError("Xn rows must be aligned with items.movie_ids")
         self.items = items
         self.Xn = Xn
+        self._sim = AnchorSimilarity(Xn)
         self.params = params
         self.profile_params = profile_params
         self.niche = niche
@@ -159,42 +149,14 @@ class DiscoverySource:
             state, self.items, self.Xn, self.profile_params, self.seed
         )
         rows = self.items.rows(cand)
-        # The penalty is never negative, so interest + bonus is an upper bound
-        # of the score. The penalty (the costly sparse product) is computed
-        # only for candidates in descending bound order, until the n-th best
-        # exact score beats the bound of everything left: same cards and
-        # scores as scoring every candidate with `discovery_scores`.
-        interest = interest_scores(profile, self.Xn, rows)
-        bonus = self.params.w_pop * w_pop_scale * self.items.popularity_pct[rows]
-        anchors = _anchor_matrix(profile, self.Xn)
-        if anchors is None:
-            idx = np.arange(len(cand))
-            score = np.round(interest - 0.0 + bonus, 9)
-        else:
-            upper = np.round(interest + bonus, 9)
-            by_upper = np.argsort(-upper, kind="stable")
-            parts: list[np.ndarray] = []
-            scores: list[np.ndarray] = []
-            pos, chunk, best = 0, max(4 * n, 256), np.empty(0, dtype=np.float64)
-            while pos < len(cand):
-                take = by_upper[pos : pos + chunk]
-                pos += len(take)
-                pen = _penalty(profile, self.Xn, anchors, rows[take], self.params)
-                sc = np.round(interest[take] - pen + bonus[take], 9)
-                parts.append(take)
-                scores.append(sc)
-                best = np.sort(np.concatenate([best, sc]))[::-1][:n]
-                if (
-                    pos < len(cand)
-                    and len(best) >= n
-                    and best[n - 1] > upper[by_upper[pos]]
-                ):
-                    break
-                chunk *= 2
-            idx = np.concatenate(parts)
-            score = np.concatenate(scores)
-        order = np.lexsort((cand[idx], -self.items.popularity[rows[idx]], -score))[:n]
-        return [Card(int(cand[idx[i]]), self.name, float(score[i])) for i in order]
+        score = np.round(
+            discovery_scores(
+                profile, self.items, self.Xn, self.params, rows, w_pop_scale, self._sim
+            ),
+            9,
+        )
+        order = np.lexsort((cand, -self.items.popularity[rows], -score))[:n]
+        return [Card(int(cand[i]), self.name, float(score[i])) for i in order]
 
     def next_cards(self, state: UserState, n: int) -> list[Card]:
         return self.rank(state, n, niche_w_pop_scale(state, self.items, self.niche))
