@@ -63,7 +63,7 @@ Rules:
 
 ### 2.2 Card content (minimal)
 
-Poster, title, year, runtime, up to three genres, director, and a two-line overview that expands on tap. No TMDB score. There's an optional one-line reason ("Because you liked *X*") from Phase 5, and it must name a real contributing film. The TMDB attribution lives in the footer and the About page.
+Poster, title, year, runtime, up to three genres, director, and a two-line overview that expands on tap. No TMDB score. There's an optional one-line reason ("Because you liked *X*") from Phase 8 (M8.6), and it must name a real contributing film. The TMDB attribution lives in the footer and the About page.
 
 ### 2.3 Screens
 
@@ -336,35 +336,32 @@ NextWatch/
 
 **Goal:** a personalized deck that rebuilds history and recommends, scored in the harness and used by you daily.
 
+Evaluation protocol: weights are tuned on a seeded half of the MovieLens users and reported on the other half, 10 rounds in session mode, with long-tail metrics and mainstream / middle / niche user cohorts. Everything tuned on MovieLens is marked as such (research licence).
+
 **M5.1 Multi-interest user profile**
 - Positive interests: cluster the user's liked-film vectors into `k = min(profile.max_k, n_likes // profile.likes_per_interest)` centroids.
-- Negative anchors: vectors of disliked films (a narrow radius) and `less_like_this` films (a wider radius).
+- Negative anchors: vectors of disliked films (a narrow radius) and `not_for_me` films (a wider radius, lower weight).
 - Skips are ignored. Seen films with no preference label add to the history profile only.
 - Recompute on each event batch in milliseconds. No retraining per swipe.
 - **Done when:** a test shows that liking sci-fi plus romcoms produces two interests, not one average. The profile is versioned.
 
-**M5.2 History source: P(seen)**
-- Model: logistic regression first, LightGBM if it helps. Features:
-  - Item exposure features: log popularity, log vote count, release year.
-  - User-item features: max similarity to the user's seen films, same collection as a seen film, shares a director or top-3 cast member with a seen film, affinity for the film's decade and language.
-- Pre-train on MovieLens, where label = rated means seen. Retrain on your own data in Phase 8.
-- Expansion candidates come from confirmed seen films (same collection, director, top cast, era), capped per franchise.
-- **Done when:** history yield in the harness beats the popularity baseline, and a calibration plot (Brier score) is in `docs/experiments/E003_pseen.md`.
+**M5.2 History source ("have you seen it")**
+- A scoring rule, not a trained model (owner decision, 2026-12-02: on MovieLens, popularity alone finds the most seen films, so a model has little to add before there is personal data): `s = w_pop · pop_pct + w_sim · max cos(seen, film) + w_coll · same_collection_as_seen + w_people · shares_director_or_top3_cast_with_seen + w_era · decade_affinity`, weights in `params.yaml` (`deck.history`), tuned on the MovieLens tune half.
+- With every boost at 0 it returns exactly the popularity order. Cold start is the popularity order. At most 2 films per collection per batch.
+- A trained P(seen) model can come in Phase 8 from your own swipes (M8.2).
+- **Done when:** history source alone, session mode, report half: history yield ≥ popularity's and coverage ≥ 3× popularity's (`docs/experiments/E004_history.md`).
 
 **M5.3 Discovery source**
 - `score = max_k cos(p_k, z_i) − α · max_j cos(n_j, z_i) + w_pop · pop_pct_i`, with `w_pop` small (D3) and everything in `params.yaml`.
-- Hard filters: seen, on the watchlist, and inside a `less_like_this` radius, where the inside counts as a strong penalty, not a ban.
-- **Done when:** discovery metrics in the harness are at least those of the M3.2 kNN policy.
+- Hard filters: seen, on the watchlist, and inside a `not_for_me` radius, where the inside counts as a strong penalty, not a ban. `not_for_me` is a weaker, wider negative than dislike.
+- **M5.3b niche-aware popularity weight (prototype):** each user gets a niche score from the popularity of what they've seen, shrunk to a prior while they have few labels; `w_pop(user) = w_pop_base · (1 − β · u)`. Adopted only if it keeps every Phase 5 bar and lifts long-tail recall for niche users without hurting mainstream users; otherwise it stays off (`deck.niche.enabled: false`) as a Phase 8 todo next to M8.1.
+- **Done when:** discovery alone, ranking mode, report half: recall@20 and hit rate@20 ≥ the kNN TF-IDF policy's, coverage ≥ 5% (`docs/experiments/E005_discovery.md`). `w_pop` is chosen from a small grid as the best recall that keeps coverage ≥ 5%.
 
 **M5.4 Deck mixer**
 - Mixes history, discovery and exploration with the adaptive ratio from §2.4, driven by seen-yield over the last 50 cards.
 - Applies MMR diversity within a batch, a franchise cap (at most 2 per collection per batch), and the skip resurfacing rules from §2.1.
 - Logs `source`, `score` and `policy_version` on every impression.
-- **Done when:** the harness compares fixed and adaptive ratios and picks the default, and an integration test shows no resolved film is repeated and the caps hold.
-
-**M5.5 Honest explanations (optional)**
-- A one-line reason naming the liked film that contributed most to the card's score. Shown only when the contribution is above a threshold.
-- **Done when:** a unit test confirms the named film really is the top contributor.
+- **Done when:** the harness compares fixed and adaptive ratios and picks the default, and an integration test shows no resolved film is repeated and the caps hold. On the report half the full deck reaches history yield ≥ 90% of popularity's, watchlist yield > kNN TF-IDF's and coverage ≥ 5% (`docs/experiments/E006_mixer.md`).
 
 **Personal MVP definition of done:** you use the app daily, the deck adapts within a session, history yield and discovery metrics beat the Phase 2 baselines, and every step is reproducible from `dvc repro` plus a database.
 
@@ -436,10 +433,11 @@ NextWatch/
 **Goal:** use real swipes to improve. Each milestone ships **only if** it beats the current policy on held-out data from your own users (time split) without worsening the guardrails. The data thresholds are starting hypotheses.
 
 - **M8.1 Exploration via bandit.** Thompson sampling over the source mix per user, replacing the fixed 10%. Log selection probabilities.
-- **M8.2 Retrain on your own data.** Retrain P(seen) and the discovery weights on app events, and drop the MovieLens pre-training if your own data is enough.
+- **M8.2 Retrain on your own data.** Train a P(seen) model and retrain the discovery weights on app events, and drop the MovieLens pre-training if your own data is enough.
 - **M8.3 Item-item co-occurrence.** Collaborative filtering from likes and watchlists, once there are about 50 active users and 5k labelled events. Blend it with content scores.
 - **M8.4 Implicit ALS / BPR experiments.** Use them only with enough data. Seen ≠ liked and skip ≠ negative, so the signal mapping follows §2.1.
 - **M8.5 Learned reranker.** LightGBM on logged impressions, once there are about 20k labelled impressions.
+- **M8.6 Honest explanations.** A one-line reason naming the liked film that contributed most to the card's score, shown only when the contribution is above a threshold. **Done when:** a unit test confirms the named film really is the top contributor. (Moved from Phase 5, 2026-12-02.)
 
 ---
 
@@ -510,7 +508,7 @@ Phone / browser ◄──HTTPS──► Caddy ─► FastAPI (deck, events, list
 ## 9. Metrics and experiment records
 
 ### 9.1 Offline (harness)
-History yield per 100 cards, taste-label yield, Recall@K and NDCG@K on future films, coverage, intra-list diversity, mean popularity percentile, and P(seen) calibration. All are reported per user with confidence intervals.
+History yield per 100 cards, taste-label yield, Recall@K and NDCG@K on future films, coverage, intra-list diversity, mean popularity percentile. All are reported per user with confidence intervals.
 
 ### 9.2 Online (app)
 - North star: watched 👍 films that the app surfaced.
@@ -539,7 +537,7 @@ Next step:
 |---|---|---|
 | Q1 | Left = "seen, didn't like". People used to Tinder may swipe left on films they never saw. Keep it as is, with labels, undo and "less like this" to catch it? | Keep D7 as is, and review in M4.4 |
 | Q2 | Should "less like this" be a visible button on every card, or appear only after a long press? | Visible small button |
-| Q3 | Popularity strongly predicts *having seen* a film, but only weakly predicts *liking* it. Allow a higher popularity weight inside the history P(seen) model, while keeping it low for discovery? | Allowed in P(seen) only, tuned in the harness. Discovery stays low |
+| Q3 | Popularity strongly predicts *having seen* a film, but only weakly predicts *liking* it. Allow a higher popularity weight inside the history source's scoring rule, while keeping it low for discovery? | Allowed in the history source only, tuned in the harness. Discovery stays low |
 | Q4 | Catalog target size and eligibility: languages, earliest year, minimum runtime? | 15k films, all languages (stratified), from 1920, at least 40 minutes |
 | Q5 | Do you have a Letterboxd or IMDb export for personal ground truth (M2.4)? | Skip M2.4 if not |
 | Q6 | Which private bucket for the DVC remote and backups (R2, B2 or S3)? | Cloudflare R2 (free tier) |
@@ -577,10 +575,9 @@ Next step:
 | M4.3 One-page swipe UI | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
 | M4.4 Dogfooding | ☐ | |
 | M5.1 Multi-interest profile | ☐ | |
-| M5.2 History source P(seen) | ☐ | |
+| M5.2 History source (scoring rule) | ☐ | |
 | M5.3 Discovery source | ☐ | |
 | M5.4 Deck mixer | ☐ | |
-| M5.5 Explanations (optional) | ☐ | |
 | M6.1 Change sync | ☐ | |
 | M6.2 Weekly scheduled job | ☐ | |
 | M7.1 Auth and isolation | ☐ | |
@@ -589,7 +586,7 @@ Next step:
 | M7.4 Privacy and attribution | ☐ | |
 | M7.5 Observability lite | ☐ | |
 | M7.6 Friends beta | ☐ | |
-| M8.1–M8.5 Learn from feedback | ☐ | |
+| M8.1–M8.6 Learn from feedback, explanations | ☐ | |
 | M9.1–M9.6 Commercial and scale | ☐ | |
 
 ---

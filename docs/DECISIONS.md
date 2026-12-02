@@ -63,7 +63,7 @@ Source: Owner, 29 Nov 2026 (Cornpop prototype; built in Phase 4, PR #3)
 Open questions from `docs/ROADMAP.md` §10. Each stays PROPOSED until the owner answers. The default applies until then.
 
 - **Q1** Left = "seen, didn't like". People used to Tinder may swipe left on films they never saw. Keep it as is, with labels and undo to catch it? Default until answered: Keep it as is (now D11), with labels and undo to catch it, and review in M4.4.
-- **Q3** Popularity strongly predicts having seen a film, but only weakly predicts liking it. Allow a higher popularity weight inside the history P(seen) model, while keeping it low for discovery? Default until answered: Allowed in P(seen) only, tuned in the harness. Discovery stays low.
+- **Q3** Popularity strongly predicts having seen a film, but only weakly predicts liking it. Allow a higher popularity weight inside the history source's scoring rule, while keeping it low for discovery? Default until answered: Allowed in the history source only, tuned in the harness. Discovery stays low.
 - **Q4** Catalog target size and eligibility: languages, earliest year, minimum runtime? Default until answered: 15k films, all languages (stratified), from 1920, at least 40 minutes.
 - **Q5** Do you have a Letterboxd or IMDb export for personal ground truth (M2.4)? Default until answered: Skip M2.4 if not.
 - **Q6** Which private bucket for the DVC remote and backups (R2, B2 or S3)? Default until answered: Cloudflare R2 (free tier).
@@ -105,3 +105,35 @@ Source: Run B, made on the owner's behalf (PR #3)
 Status: PROPOSED (29 Nov 2026)
 pytest-playwright comes from PyPI because the conda-forge playwright 1.65.2 driver can't launch Chromium. pixi needs `conda-pypi-map = false` because it can't fetch its mapping file through the cloud proxy, so PyPI pytest 9.2 shadows conda pytest 9.0.3 (still inside the pin).
 Source: Run B (PR #3)
+
+Decisions approved in the Run C plan or made during Phase 5 (PR #8). Each stays PROPOSED until the owner confirms it.
+
+### D19 History source is a scoring rule
+Status: PROPOSED (2 Dec 2026)
+Popularity plus boosts near seen films. No trained P(seen) model or Brier plot in Phase 5; a model may come in Phase 8.
+Source: Owner, Run C plan (2 Dec 2026)
+
+### D20 Deck text block is TF-IDF
+Status: PROPOSED (2 Dec 2026)
+MiniLM embeddings didn't beat TF-IDF on MovieLens (E003), so the deck uses TF-IDF. The embedding code stays.
+Source: Run C, Phase 5 (PR #8)
+
+### D21 No clusters in the deck
+Status: PROPOSED (2 Dec 2026)
+Cluster-diversified kNN didn't help (E002). The deck uses MMR and a collection cap instead. Consistent with D8.
+Source: Run C, Phase 5 (PR #8)
+
+### D22 "Because you liked" moves to Phase 8
+Status: PROPOSED (2 Dec 2026)
+The one-line reason moves from Phase 5 to Phase 8 as M8.6.
+Source: Owner, Run C plan (2 Dec 2026)
+
+### D23 Deck evaluation protocol
+Status: PROPOSED (2 Dec 2026)
+Seeded 50/50 tune/report user split. Tune on the tune half only and report on the other. 10 rounds in session mode. Long-tail metrics (films below the catalog's median popularity) and user cohorts (terciles of the popularity of each user's pre-cutoff likes). Bootstrap CIs. MovieLens-tuned numbers are marked (research licence).
+Source: Run C, Phase 5 (PR #8)
+
+### D24 not_for_me in the deck
+Status: PROPOSED (2 Dec 2026)
+`not_for_me` is a weaker, wider negative anchor than dislike (lower weight, lower cosine radius). MovieLens can't produce it, so it is covered by unit tests only.
+Source: Run C, Phase 5 (PR #8)
