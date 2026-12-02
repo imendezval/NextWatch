@@ -16,6 +16,7 @@ class Health(BaseModel):
     status: str
     catalog_size: int
     catalog_version: str
+    deck_policy: str
 
 
 class UserCreate(BaseModel):
