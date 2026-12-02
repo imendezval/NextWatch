@@ -132,6 +132,7 @@ deck:                       # Phase 5 deck policy. Values marked "tuned" are tun
     dislike_radius: 0.6     # cosine to a disliked film at/above which the strong penalty applies (narrow)
     nfm_weight: 0.5         # not_for_me anchors are weaker ...
     nfm_radius: 0.45        # ... and wider (lower cosine threshold)
+    max_neg_anchors: 100    # most recent dislike / not_for_me films used as penalty anchors (bounds /deck cost)
   history:                  # M5.2 scoring rule
     w_pop: 1.0
     w_sim: 0.3

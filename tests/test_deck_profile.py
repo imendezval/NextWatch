@@ -235,6 +235,25 @@ def test_dislike_and_not_for_me_anchors_have_their_own_weight_and_radius() -> No
     np.testing.assert_allclose(prof.neg_radii, [0.8, 0.3])
 
 
+def test_max_neg_anchors_keeps_the_most_recent_negatives() -> None:
+    # Order of last action: 3D 8N 4D 9N 1D 10N; the cap keeps the last four, which are
+    # then listed dislikes first, not_for_me second (each in feedback order).
+    fb = [(3, D), (8, N), (4, D), (9, N), (1, D), (10, N)]
+    prof = _build(fb, ProfileParams(max_neg_anchors=4))
+    np.testing.assert_array_equal(prof.neg_rows, [3, 0, 8, 9])
+    np.testing.assert_allclose(prof.neg_weights, [1.0, 1.0, 0.5, 0.5])
+    np.testing.assert_allclose(prof.neg_radii, [0.6, 0.6, 0.45, 0.45])
+    # A re-rated film counts at the position of its last action; skips do not count.
+    fb2 = [(3, D), (4, D), (5, D), (3, D), (6, S)]
+    prof = _build(fb2, ProfileParams(max_neg_anchors=2))
+    np.testing.assert_array_equal(prof.neg_rows, [4, 2])
+    # A cap above the number of negatives changes nothing; positives are unaffected.
+    assert _build(fb, ProfileParams(max_neg_anchors=100)).neg_rows.size == 6
+    assert (
+        _build([(12, L), *fb], ProfileParams(max_neg_anchors=1)).interests.shape[0] == 1
+    )
+
+
 def test_not_for_me_is_weaker_and_wider_than_dislike_by_default() -> None:
     p = ProfileParams()
     assert p.nfm_weight < p.w_dislike
@@ -322,6 +341,8 @@ def test_from_cfg_round_trips_the_defaults() -> None:
     custom = ProfileParams.from_cfg({"version": "p2", "max_k": 3, "nfm_radius": 0.4})
     assert (custom.version, custom.max_k, custom.nfm_radius) == ("p2", 3, 0.4)
     assert custom.likes_per_interest == 5
+    assert defaults.max_neg_anchors == 100
+    assert ProfileParams.from_cfg({"max_neg_anchors": 7}).max_neg_anchors == 7
 
 
 def test_from_cfg_unknown_key_raises() -> None:
@@ -336,6 +357,8 @@ def test_from_cfg_unknown_key_raises() -> None:
         {"likes_per_interest": 0},
         {"max_k": 2.5},
         {"max_k": True},
+        {"max_neg_anchors": 0},
+        {"max_neg_anchors": 1.5},
         {"w_watchlist": -0.1},
         {"w_dislike": -1},
         {"nfm_weight": -0.5},

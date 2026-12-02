@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import scipy.sparse as sp  # type: ignore[import-untyped]
 from sklearn.cluster import KMeans  # type: ignore[import-untyped]
+from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
 
 from apps.recsys.items import ItemIndex
 from apps.recsys.policy import SEEN_ACTIONS, Action, UserState
@@ -34,6 +35,9 @@ class ProfileParams:
     dislike_radius / nfm_radius: cosine to an anchor at or above which its
     penalty applies. not_for_me is weaker (lower weight) and wider (lower
     cosine threshold) than dislike.
+    max_neg_anchors: only the most recent dislike / not_for_me films (by the
+    position of their last action in feedback) become anchors; bounds the
+    per-request cost of the discovery penalty.
     """
 
     version: str = "p1"
@@ -44,6 +48,7 @@ class ProfileParams:
     dislike_radius: float = 0.6
     nfm_weight: float = 0.5
     nfm_radius: float = 0.45
+    max_neg_anchors: int = 100
 
     @classmethod
     def from_cfg(cls, cfg: Mapping[str, Any]) -> ProfileParams:
@@ -56,7 +61,7 @@ class ProfileParams:
         p = cls(**dict(cfg))
         if not isinstance(p.version, str) or not p.version:
             raise ValueError("profile.version must be a non-empty string")
-        for name in ("max_k", "likes_per_interest"):
+        for name in ("max_k", "likes_per_interest", "max_neg_anchors"):
             v = getattr(p, name)
             if isinstance(v, bool) or not isinstance(v, int) or v < 1:
                 raise ValueError(f"profile.{name} must be an int >= 1, got {v!r}")
@@ -155,8 +160,14 @@ def build_profile(
 
     like_rows = rows_of(Action.LIKE)
     wl_rows = rows_of(Action.WATCHLIST)
-    dis_rows = rows_of(Action.DISLIKE)
-    nfm_rows = rows_of(Action.NOT_FOR_ME)
+    # Most recent negatives only; `latest` is ordered by last action.
+    neg = [
+        i
+        for i, a in enumerate(acts)
+        if in_index[i] and a in (Action.DISLIKE, Action.NOT_FOR_ME)
+    ][-params.max_neg_anchors :]
+    dis_rows = rows[[i for i in neg if acts[i] == Action.DISLIKE]]
+    nfm_rows = rows[[i for i in neg if acts[i] == Action.NOT_FOR_ME]]
     seen = [i for i, a in enumerate(acts) if in_index[i] and a in SEEN_ACTIONS]
 
     pos_rows = np.concatenate([like_rows, wl_rows])
@@ -186,7 +197,10 @@ def build_profile(
                 max_iter=_KMEANS_MAX_ITER,
                 random_state=seed,
             )
-            km.fit(Xp, sample_weight=pos_w)
+            # A per-request k-means on a few hundred rows gains nothing from threads and
+            # suffers from oversubscription in a server.
+            with threadpool_limits(limits=1, user_api="openmp"):
+                km.fit(Xp, sample_weight=pos_w)
             centroids = np.asarray(km.cluster_centers_, dtype=np.float64)
             labels = np.asarray(km.labels_, dtype=np.int64)
         centroids = _l2_rows(centroids)

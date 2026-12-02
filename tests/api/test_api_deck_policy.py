@@ -53,7 +53,6 @@ class Clock:
 # --- synthetic data ---------------------------------------------------------------------------
 
 N_GENRES = 8
-GENRE_BLOCK = N_GENRES
 WEIGHTS = {"text": 1.0, "genre": 0.6}
 PARAMS = {
     "features": {"weights": WEIGHTS},
@@ -134,23 +133,42 @@ def write_curated(
 
 
 def write_vectors(
-    out: Path, n: int, n_cols: int, nnz: int, first_id: int = 1000, seed: int = 0
+    out: Path,
+    n: int,
+    n_cols: int,
+    nnz: int,
+    first_id: int = 1000,
+    seed: int = 0,
+    n_freq: int = N_GENRES,
+    freq_nnz: int = 1,
 ) -> Path:
-    """Write item_vectors.npz + manifest.json: a sparse "text" block of n_cols columns
-    (about nnz entries per row) and a one-hot "genre" block. Returns the npz path."""
+    """Write item_vectors.npz + manifest.json, shaped like the real item matrix.
+
+    "text" is the long sparse tail: about nnz entries per row over n_cols columns drawn
+    from a Zipf-like distribution (column of rank r has weight 1 / (r + 1)). "genre" is
+    the small set of frequent columns: n_freq columns with about freq_nnz entries per row.
+    Returns the npz path.
+    """
     rng = np.random.default_rng(seed)
-    rows = np.repeat(np.arange(n), nnz)
+    weights = 1.0 / np.arange(1, n_cols + 1)
+    tail_cols = rng.choice(n_cols, size=n * nnz, p=weights / weights.sum())
     text = sp.coo_matrix(
         (
             rng.random(n * nnz).astype(np.float32) + 0.1,
-            (rows, rng.integers(0, n_cols, n * nnz)),
+            (np.repeat(np.arange(n), nnz), tail_cols),
         ),
         shape=(n, n_cols),
     ).tocsr()
-    genre = sp.csr_matrix(
-        (np.ones(n, dtype=np.float32), (np.arange(n), np.arange(n) % N_GENRES)),
-        shape=(n, GENRE_BLOCK),
-    )
+    genre = sp.coo_matrix(
+        (
+            np.ones(n * freq_nnz, dtype=np.float32),
+            (
+                np.repeat(np.arange(n), freq_nnz),
+                rng.integers(0, n_freq, n * freq_nnz),
+            ),
+        ),
+        shape=(n, n_freq),
+    ).tocsr()
     X = sp.csr_matrix(sp.hstack([text, genre], format="csr", dtype=np.float32))
     out.mkdir(parents=True, exist_ok=True)
     np.savez(
@@ -169,7 +187,7 @@ def write_vectors(
         "n_items": n,
         "blocks": [
             {"name": "text", "offset": 0, "dim": n_cols, "n_missing": 0},
-            {"name": "genre", "offset": n_cols, "dim": GENRE_BLOCK, "n_missing": 0},
+            {"name": "genre", "offset": n_cols, "dim": n_freq, "n_missing": 0},
         ],
         "weights": WEIGHTS,
     }
@@ -196,9 +214,11 @@ class World:
         return Settings(**{**base, **overrides})
 
 
-def make_world(root: Path, n: int, n_collections: int, n_cols: int, nnz: int) -> World:
+def make_world(
+    root: Path, n: int, n_collections: int, n_cols: int, nnz: int, **freq: int
+) -> World:
     collection = write_curated(root / "curated", n, n_collections)
-    write_vectors(root / "features", n, n_cols, nnz)
+    write_vectors(root / "features", n, n_cols, nnz, **freq)
     params = root / "params.yaml"
     params.write_text(yaml.safe_dump(PARAMS))
     return World(root, root / "curated", root / "features", params, collection, n)
@@ -592,36 +612,63 @@ def test_200_swipes_end_to_end(
 
 @pytest.fixture(scope="module")
 def big_world(tmp_path_factory: pytest.TempPathFactory) -> World:
-    """20,000 films; sparse vectors of ~200 nnz per row over ~40k columns."""
+    """20,000 films; ~59 nnz per row like the real matrix: ~10 over 80 frequent columns plus
+    ~50 over a Zipf-like tail of 40k columns."""
     return make_world(
-        tmp_path_factory.mktemp("deck_big"), 20_000, 40, n_cols=40_000, nnz=200
+        tmp_path_factory.mktemp("deck_big"),
+        20_000,
+        40,
+        n_cols=40_000,
+        nnz=50,
+        n_freq=80,
+        freq_nnz=10,
     )
 
 
-def test_deck_latency_20k_films_1k_events(big_world: World, tmp_path: Path) -> None:
-    """`/deck?n=20` p95 over 20 calls is under 200 ms for a user with 1,000 events.
+def thousand_events() -> list[dict[str, Any]]:
+    """1,000 events over popular-ish films: 400 like, 250 dislike, 100 not_for_me,
+    150 watchlist, 100 skip, in a fixed shuffled order."""
+    idx = np.arange(20_000)
+    popular = idx[(idx * 7919 % 1000) >= 500]  # popularity >= 50 in write_curated
+    rng = np.random.default_rng(1)
+    movies = 1000 + rng.permutation(popular)[:1000]
+    actions = (
+        ["like"] * 400
+        + ["dislike"] * 250
+        + ["not_for_me"] * 100
+        + ["watchlist"] * 150
+        + ["skip"] * 100
+    )
+    order = rng.permutation(1000)
+    return [
+        {
+            "event_id": str(uuid.uuid4()),
+            "movie_id": int(movies[i]),
+            "action": actions[i],
+            "client_ts": T0.isoformat(),
+        }
+        for i in order
+    ]
 
-    The assertion is skipped (the calls still run) when the CI environment variable is
-    set, because shared CI runners are too noisy for a wall-clock budget.
+
+def test_deck_latency_20k_films_1k_events(big_world: World, tmp_path: Path) -> None:
+    """`/deck?n=20` over 20 calls for a user with 1,000 events on a 20,000-film catalog.
+
+    Always asserts a loose regression bound (p95 < 1000 ms). The real budget (p95 < 200 ms)
+    is asserted only when NEXTWATCH_PERF_TEST=1, because shared or cloud machines vary too
+    much for a wall-clock budget in the default suite. To check it, run
+    `NEXTWATCH_PERF_TEST=1 pixi run test` on a quiet machine.
     """
     settings = big_world.settings(tmp_path / "nw.db")
     clock = Clock()
     client = TestClient(create_app(settings, clock))
     assert client.get("/health").json()["deck_policy"] == "deck-v1"
     h = new_user(client)
-    actions = ["like", "dislike", "watchlist", "not_for_me", "skip"]
-    ids = [1000 + 17 * i for i in range(1000)]  # spread over the catalog
+    events = thousand_events()
     for start in range(0, 1000, 500):
-        events = [
-            {
-                "event_id": str(uuid.uuid4()),
-                "movie_id": m,
-                "action": actions[(start + j) % 5],
-                "client_ts": T0.isoformat(),
-            }
-            for j, m in enumerate(ids[start : start + 500])
-        ]
-        r = client.post("/events", json={"events": events}, headers=h)
+        r = client.post(
+            "/events", json={"events": events[start : start + 500]}, headers=h
+        )
         assert r.status_code == 200 and not r.json()["rejected"], r.text
         clock.advance(timedelta(seconds=1))
 
@@ -631,9 +678,8 @@ def test_deck_latency_20k_films_1k_events(big_world: World, tmp_path: Path) -> N
         r = client.get("/deck", params={"n": 20}, headers=h)
         times.append((time.perf_counter() - t) * 1000)
         assert r.status_code == 200 and len(r.json()["cards"]) == 20
-    p95 = float(np.percentile(times, 95))
-    print(
-        f"/deck?n=20 over 20 calls: p95 {p95:.0f} ms, median {np.median(times):.0f} ms"
-    )
-    if not os.environ.get("CI"):
+    p50, p95 = (float(np.percentile(times, q)) for q in (50, 95))
+    print(f"/deck?n=20 over 20 calls: p50 {p50:.0f} ms, p95 {p95:.0f} ms")
+    assert p95 < 1000, f"p95 {p95:.0f} ms exceeds the 1000 ms regression bound"
+    if os.environ.get("NEXTWATCH_PERF_TEST") == "1":
         assert p95 < 200, f"p95 {p95:.0f} ms exceeds the 200 ms budget"
