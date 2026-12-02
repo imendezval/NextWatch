@@ -1,4 +1,5 @@
-"""Phase 5 deck evaluation and tuning harness (E004 history, E005 discovery).
+"""Phase 5 deck evaluation and tuning harness (E004 history, E005 discovery,
+E006 mixer).
 
 One module that builds the deck policies, tunes their weights on the tune half
 of the sampled MovieLens users only, and reports every method side by side on
@@ -30,6 +31,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import scipy.sparse as sp  # type: ignore[import-untyped]
 import yaml  # type: ignore[import-untyped]
@@ -58,12 +60,14 @@ from apps.eval.seed_lists import replace_block
 from apps.eval.simulator import SimUser
 from apps.features.io import ItemVectors, load_item_vectors, normalized_rows
 from apps.recsys.deck.discovery import DiscoveryParams, DiscoverySource
+from apps.recsys.deck.explore import ExploreParams, ExploreSource
 from apps.recsys.deck.history import HistoryParams, HistorySource
 from apps.recsys.deck.meta import ItemMeta
+from apps.recsys.deck.mixer import build_deck_policy
 from apps.recsys.deck.niche import NicheParams
 from apps.recsys.deck.profile import ProfileParams
 from apps.recsys.items import ItemIndex
-from apps.recsys.policy import Policy
+from apps.recsys.policy import Action, Policy, UserState
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +78,7 @@ NOTE_LICENCE = (
 HISTORY_TOL = 0.01  # history_yield points (per 100 cards) counted as a tie
 DISCOVERY_TOL = 0.0005  # recall@k counted as a tie
 HISTORY_COORDS = ("w_sim", "w_coll", "w_people", "w_era")
-REPORT_POLICIES = (
+E005_POLICIES = (
     "popularity",
     "knn-tfidf",
     "history",
@@ -82,7 +86,20 @@ REPORT_POLICIES = (
     "discovery",
     "discovery-niche",
 )
+REPORT_POLICIES = (*E005_POLICIES, "explore", "deck-fixed", "deck-v1")
 E004_POLICIES = ("popularity", "knn-tfidf", "history")
+E006_POLICIES = (
+    "popularity",
+    "knn-tfidf",
+    "history",
+    "discovery",
+    "explore",
+    "deck-fixed",
+    "deck-v1",
+)
+E006_COHORT_POLICIES = ("popularity", "knn-tfidf", "discovery", "deck-fixed", "deck-v1")
+E006_DECKS = ("deck-v1", "deck-fixed")  # the two mixes the M5.4 bar compares
+HISTORY_FRACTION = 0.9  # M5.4: history_yield >= this x popularity's
 BASELINES = ("popularity", "knn-tfidf")
 DEFAULT_OUT = {
     "tune": Path("data/eval/deck_tuning.json"),
@@ -176,6 +193,7 @@ class DeckContext:
     manifest: dict[str, Any]
     n_usable: int
     jobs: int = 1
+    curated_dir: Path = Path("data/curated")
 
     @property
     def n_catalog(self) -> int:
@@ -233,6 +251,7 @@ def build_context(
         manifest=manifest,
         n_usable=len(usable),
         jobs=jobs if jobs is not None else tune_params.jobs,
+        curated_dir=curated_dir,
     )
 
 
@@ -274,9 +293,22 @@ def _discovery_source(
     )
 
 
+def _explore(ctx: DeckContext, deck_cfg: Mapping[str, Any]) -> Policy:
+    return ExploreSource(
+        ctx.items,
+        ctx.meta,
+        ExploreParams.from_cfg(deck_cfg.get("explore", {})),
+        seed=int(deck_cfg.get("seed", 0)),
+    )
+
+
+def _deck(ctx: DeckContext, deck_cfg: Mapping[str, Any], adaptive: bool) -> Policy:
+    """The full deck, built by the mixer's own factory (no mixer logic here)."""
+    return build_deck_policy(ctx.items, ctx.Xn, ctx.meta, deck_cfg, adaptive=adaptive)
+
+
 PolicyBuilder = Callable[[DeckContext, Mapping[str, Any]], Policy]
 
-# Later milestones add entries (explore, deck-fixed, deck-v1) here.
 POLICY_BUILDERS: dict[str, PolicyBuilder] = {
     "popularity": lambda ctx, cfg: _baseline("popularity", ctx, cfg),
     "knn-tfidf": lambda ctx, cfg: _baseline("knn-tfidf", ctx, cfg),
@@ -288,6 +320,9 @@ POLICY_BUILDERS: dict[str, PolicyBuilder] = {
     "discovery-niche": lambda ctx, cfg: _discovery_source(
         ctx, cfg, "discovery-niche", niche=True
     ),
+    "explore": _explore,
+    "deck-fixed": lambda ctx, cfg: _deck(ctx, cfg, adaptive=False),
+    "deck-v1": lambda ctx, cfg: _deck(ctx, cfg, adaptive=True),
 }
 
 
@@ -1269,8 +1304,284 @@ def bar_tables(
     }
 
 
+def _scaled(stat: Mapping[str, Any] | None, factor: float) -> dict[str, float]:
+    """mean and CI bounds of `stat`, each multiplied by `factor` (NaN stays NaN)."""
+    s = stat or {}
+    return {key: _num(s.get(key)) * factor for key in ("mean", "ci_low", "ci_high")}
+
+
+def m54_rows(
+    summary: Mapping[str, Any], name: str, min_coverage: float
+) -> list[list[str]]:
+    """The three M5.4 checks of one deck variant, as `bar_tables` rows."""
+    pop, knn, e = summary["popularity"], summary["knn-tfidf"], summary[name]
+    return [
+        _compare_row(
+            f"M5.4: {name} session history_yield vs {HISTORY_FRACTION:g} x popularity",
+            e["session"]["history_yield"],
+            _scaled(pop["session"]["history_yield"], HISTORY_FRACTION),
+            1,
+        ),
+        _compare_row(
+            f"M5.4: {name} session watchlist_yield vs knn-tfidf",
+            e["session"]["watchlist_yield"],
+            knn["session"]["watchlist_yield"],
+            1,
+            strict=True,
+        ),
+        _floor_row(
+            f"M5.4: {name} session coverage",
+            _num(e["coverage_session"]),
+            min_coverage,
+            f">= {min_coverage:g}",
+        ),
+    ]
+
+
+def bar_table_e006(summary: Mapping[str, Any], min_coverage: float, note: str) -> str:
+    """BAR:E006: the M5.4 checks for deck-v1 and deck-fixed."""
+    head = ["check", "value [CI]", "target", "result", "CIs overlap?"]
+    rows = [r for name in E006_DECKS for r in m54_rows(summary, name, min_coverage)]
+    tail = (
+        "A check passes on the point estimate. Where the two CIs overlap the "
+        f"record must not claim a clear win. The {HISTORY_FRACTION:g} x check "
+        "compares against popularity's mean and CI bounds, each scaled by "
+        f"{HISTORY_FRACTION:g}."
+    )
+    return _md(head, rows) + "\n\n" + tail + "\n\n" + note
+
+
+def mix_verdict(summary: Mapping[str, Any], min_coverage: float) -> dict[str, Any]:
+    """Fixed or adaptive history share (the `deck.mix.adaptive` value to use).
+
+    The variant that passes more M5.4 checks wins. With the same number of
+    passes the one with the higher session watchlist_yield wins, unless the
+    two CIs overlap (or a CI is missing), in which case `adaptive` (the
+    roadmap design) is kept.
+    """
+    passed = {
+        n: sum(r[3] == "pass" for r in m54_rows(summary, n, min_coverage))
+        for n in E006_DECKS
+    }
+    n_checks = len(m54_rows(summary, E006_DECKS[0], min_coverage))
+    wl = {
+        n: dict(summary[n]["session"].get("watchlist_yield") or {}) for n in E006_DECKS
+    }
+    v1, fx = passed["deck-v1"], passed["deck-fixed"]
+    m1, mf = _num(wl["deck-v1"].get("mean")), _num(wl["deck-fixed"].get("mean"))
+    overlap = _overlap(wl["deck-v1"], wl["deck-fixed"])
+    both = f"Both pass {v1} of {n_checks} checks; session watchlist_yield "
+    pair = f"{_f(m1, 2)} (deck-v1) vs {_f(mf, 2)} (deck-fixed)"
+    if v1 != fx:
+        adaptive = v1 > fx
+        reason = (
+            f"{'deck-v1 (adaptive)' if adaptive else 'deck-fixed'} passes more M5.4 "
+            f"checks ({v1} vs {fx} of {n_checks} for deck-v1 vs deck-fixed)."
+        )
+    elif math.isnan(m1) or math.isnan(mf):
+        adaptive = True
+        reason = both + "is missing for a variant; kept adaptive."
+    elif overlap is not False:
+        adaptive = True
+        what = "CIs overlap" if overlap else "CIs are missing"
+        reason = both + f"{pair}; {what}; kept adaptive."
+    else:
+        adaptive = m1 >= mf
+        reason = (
+            both + f"{pair}; the CIs are disjoint, so the higher one "
+            f"({'deck-v1 (adaptive)' if adaptive else 'deck-fixed'}) wins."
+        )
+    return {
+        "adaptive": adaptive,
+        "reason": reason,
+        "checks_passed": passed,
+        "n_checks": n_checks,
+        "watchlist_yield": wl,
+        "cis_overlap": overlap,
+        "rule": (
+            "more M5.4 checks passed wins; on equal passes the higher session "
+            "watchlist_yield wins unless the CIs overlap, then adaptive is kept"
+        ),
+    }
+
+
+def verdict_block(verdict: Mapping[str, Any], current: Any, note: str) -> str:
+    """Body of VERDICT:E006."""
+    rows = [
+        [
+            n,
+            f"{verdict['checks_passed'][n]} of {verdict['n_checks']}",
+            _stat(verdict["watchlist_yield"][n], 1),
+        ]
+        for n in E006_DECKS
+    ]
+    flag = "true" if verdict["adaptive"] else "false"
+    return (
+        f"Chosen `deck.mix.adaptive: {flag}` "
+        f"(params.yaml currently has `deck.mix.adaptive: {str(current).lower()}`).\n\n"
+        f"{verdict['reason']}\n\n"
+        + _md(["variant", "M5.4 checks passed", "session watchlist_yield"], rows)
+        + f"\n\nRule: {verdict['rule']}.\n\n"
+        + note
+    )
+
+
+# ---- example decks ------------------------------------------------------------
+
+EXAMPLE_BATCH = 20
+EXAMPLE_LIKES = 20
+EXAMPLE_DISLIKES = 5
+EXAMPLE_TS = 4_102_444_800  # 2100-01-01: every dated film is eligible
+EXAMPLE_POP_BAND = (0.3, 0.7)  # popularity percentile of the cinephile's likes
+GENRE_COMEDY, GENRE_DRAMA, GENRE_HISTORY, GENRE_HORROR = 35, 18, 36, 27
+GENRE_ROMANCE, GENRE_SCIFI = 10749, 878
+
+
+@dataclass(frozen=True)
+class ExampleUser:
+    """A synthetic user built from catalog facts only (no MovieLens data)."""
+
+    key: str
+    description: str
+    feedback: list[tuple[int, Action]]
+
+
+def _genre_mask(items: ItemIndex, genre_id: int) -> np.ndarray:
+    cols = np.flatnonzero(items.genre_ids == genre_id)
+    if len(cols) == 0:
+        return np.zeros(len(items.movie_ids), dtype=bool)
+    return np.asarray(items.genres[:, cols[0]], dtype=bool)
+
+
+def _top_rows(
+    items: ItemIndex,
+    mask: np.ndarray,
+    n: int,
+    lead: np.ndarray | None = None,
+) -> np.ndarray:
+    """First n rows of `mask`, ordered by `lead` (ascending, optional), then
+    popularity descending, then movie_id."""
+    rows = np.flatnonzero(mask)
+    first = np.zeros(len(rows)) if lead is None else lead[rows]
+    order = np.lexsort((items.movie_ids[rows], -items.popularity[rows], first))
+    return rows[order][:n]
+
+
+def example_users(items: ItemIndex, language: np.ndarray | None) -> list[ExampleUser]:
+    """The three synthetic users of EXAMPLES:E006, built from the catalog only.
+
+    language: original_language per catalog row ("" when unknown), or None
+    when the catalog has no such column. Deterministic: ties in popularity go
+    to the lower movie_id.
+
+    a) a sci-fi / action fan who liked the 20 most popular Science Fiction films;
+    b) a romance / comedy fan who liked the 20 most popular Romance or Comedy
+       films and disliked the 5 most popular Horror films;
+    c) a cinephile who liked 20 Drama or History films with a popularity
+       percentile between 0.3 and 0.7, non-English original language first,
+       then by popularity.
+    """
+    ids = items.movie_ids
+    ok = items.release_ts <= EXAMPLE_TS
+    pct = items.popularity_pct
+
+    def likes(rows: np.ndarray) -> list[tuple[int, Action]]:
+        return [(int(ids[r]), Action.LIKE) for r in rows]
+
+    scifi = _genre_mask(items, GENRE_SCIFI)
+    a = likes(_top_rows(items, scifi & ok, EXAMPLE_LIKES))
+
+    horror = _top_rows(items, _genre_mask(items, GENRE_HORROR) & ok, EXAMPLE_DISLIKES)
+    light = _genre_mask(items, GENRE_ROMANCE) | _genre_mask(items, GENRE_COMEDY)
+    light &= ok & ~np.isin(np.arange(len(ids)), horror)
+    b = likes(_top_rows(items, light, EXAMPLE_LIKES))
+    b += [(int(ids[r]), Action.DISLIKE) for r in horror]
+
+    lo, hi = EXAMPLE_POP_BAND
+    serious = _genre_mask(items, GENRE_DRAMA) | _genre_mask(items, GENRE_HISTORY)
+    serious &= ok & (pct >= lo) & (pct <= hi)
+    lead = None
+    if language is not None:
+        non_english = (language != "en") & (language != "")
+        lead = (~non_english).astype(np.float64)
+    c = likes(_top_rows(items, serious, EXAMPLE_LIKES, lead))
+
+    return [
+        ExampleUser(
+            "a",
+            f"a sci-fi / action fan who liked the {EXAMPLE_LIKES} most popular "
+            "Science Fiction films",
+            a,
+        ),
+        ExampleUser(
+            "b",
+            f"a romance / comedy fan who liked {EXAMPLE_LIKES} popular Romance or "
+            f"Comedy films and disliked {EXAMPLE_DISLIKES} horror films",
+            b,
+        ),
+        ExampleUser(
+            "c",
+            f"a cinephile who liked {EXAMPLE_LIKES} Drama or History films with a "
+            f"popularity percentile between {lo:g} and {hi:g}"
+            + (", non-English films first" if language is not None else ""),
+            c,
+        ),
+    ]
+
+
+def catalog_labels(items: ItemIndex, curated_dir: Path) -> pd.DataFrame:
+    """title, year and (when the column exists) original_language per catalog
+    row, from movies.parquet; missing values are empty strings."""
+    raw = pd.read_parquet(curated_dir / "movies.parquet")
+    cols = ["movie_id", "title", "release_date"]
+    if "original_language" in raw.columns:
+        cols.append("original_language")
+    m = (
+        raw[cols]
+        .drop_duplicates("movie_id")
+        .set_index("movie_id")
+        .reindex(items.movie_ids)
+    )
+    out = pd.DataFrame(index=range(len(items.movie_ids)))
+    out["title"] = m["title"].fillna("").astype(str).to_numpy()
+    out["year"] = m["release_date"].fillna("").astype(str).str[:4].to_numpy()
+    if "original_language" in m.columns:
+        out["language"] = m["original_language"].fillna("").astype(str).to_numpy()
+    return out
+
+
+def example_decks(ctx: DeckContext) -> str:
+    """Body of EXAMPLES:E006: the first deck-v1 batch for each example user."""
+    labels = catalog_labels(ctx.items, ctx.curated_dir)
+    language = labels["language"].to_numpy() if "language" in labels else None
+    policy = build_policy("deck-v1", ctx, ctx.deck_cfg)
+    eligible = ctx.items.eligible_at(EXAMPLE_TS)
+    parts = [
+        "Film data comes from TMDB. Three synthetic users, built only from the "
+        "catalog (no MovieLens data): each deck is the first deck-v1 batch of "
+        f"{EXAMPLE_BATCH} for that history, with the params.yaml settings."
+    ]
+    for i, user in enumerate(example_users(ctx.items, language), start=1):
+        state = UserState(i, eligible, list(user.feedback), ctx.params.seed)
+        cards = policy.next_cards(state, EXAMPLE_BATCH)
+        rows = []
+        for pos, card in enumerate(cards, start=1):
+            r = int(ctx.items.rows([card.movie_id])[0])
+            title = str(labels["title"].iat[r]).replace("|", "\\|")
+            rows.append([str(pos), title, str(labels["year"].iat[r]), card.source])
+        n_like = sum(a is Action.LIKE for _, a in user.feedback)
+        n_dis = sum(a is Action.DISLIKE for _, a in user.feedback)
+        parts.append(
+            f"**({user.key}) {user.description[:1].upper()}{user.description[1:]}** "
+            f"({n_like} likes, {n_dis} dislikes)\n\n"
+            + _md(["position", "title", "year", "source"], rows)
+        )
+    return "\n\n".join(parts)
+
+
 def report(ctx: DeckContext, out: Path, docs_dir: Path) -> dict[str, Any]:
-    """Evaluate every method on the report half; write JSON, METRICS and BAR."""
+    """Evaluate every method on the report half; write JSON, METRICS, BAR, the
+    E006 verdict and the example decks."""
     started = time.perf_counter()
     users = ctx.report
     if not users:
@@ -1293,21 +1604,39 @@ def report(ctx: DeckContext, out: Path, docs_dir: Path) -> dict[str, Any]:
         ),
         "METRICS:E005": "\n\n".join(
             [
-                format_deck_table(summary, list(REPORT_POLICIES), k),
-                format_cohort_table(summary, list(REPORT_POLICIES), k),
+                format_deck_table(summary, list(E005_POLICIES), k),
+                format_cohort_table(summary, list(E005_POLICIES), k),
                 note,
             ]
         ),
     }
     bars = bar_tables(summary, ctx.tune_params, k, note)
+    min_cov = ctx.tune_params.min_coverage
+    verdict = mix_verdict(summary, min_cov)
+    e006 = {
+        "METRICS:E006": "\n\n".join(
+            [
+                format_deck_table(summary, list(E006_POLICIES), k),
+                source_table(summary, E006_DECKS),
+                format_cohort_table(summary, list(E006_COHORT_POLICIES), k),
+                note,
+            ]
+        ),
+        "BAR:E006": bar_table_e006(summary, min_cov, note),
+        "VERDICT:E006": verdict_block(
+            verdict, ctx.deck_cfg.get("mix", {}).get("adaptive"), note
+        ),
+        "EXAMPLES:E006": example_decks(ctx),
+    }
     for fname, tag in (("E004_history.md", "E004"), ("E005_discovery.md", "E005")):
         blocks = {
             f"METRICS:{tag}": metrics[f"METRICS:{tag}"],
             f"BAR:{tag}": bars[f"BAR:{tag}"],
         }
         write_blocks(docs_dir, fname, blocks)
+    write_blocks(docs_dir, "E006_mixer.md", e006)
     meta["run_seconds"] = round(time.perf_counter() - started, 2)
-    write_json(out, {"meta": meta, "policies": summary})
+    write_json(out, {"meta": meta, "policies": summary, "verdict": verdict})
     logger.info("wrote %s in %.1fs", out, meta["run_seconds"])
     return summary
 

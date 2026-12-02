@@ -27,7 +27,8 @@ from apps.eval.seed_lists import replace_block
 from apps.eval.simulator import SimUser
 from apps.features.build import build, write_outputs
 from apps.recsys.deck.discovery import DiscoverySource
-from apps.recsys.policy import Policy
+from apps.recsys.items import ItemIndex
+from apps.recsys.policy import Action, Policy
 
 REPO = Path(__file__).resolve().parent.parent
 FIX = Path(__file__).parent / "fixtures" / "M3.1"
@@ -41,6 +42,8 @@ TABLES = (
     "movie_collection",
 )
 DOCS = {"E004_history.md": "E004", "E005_discovery.md": "E005"}
+E006_DOC = "E006_mixer.md"
+E006_BLOCKS = ("BAR:E006", "METRICS:E006", "VERDICT:E006", "EXAMPLES:E006")
 DAY = 86_400
 TS_2006 = 1_136_073_600
 TS_2012 = 1_325_376_000
@@ -262,6 +265,10 @@ def _make_world(root: Path) -> World:
         for block in ("TUNING", "BAR", "METRICS"):
             text = replace_block(text, f"{block}:{marker}", "pending")
         (docs / name).write_text(text, encoding="utf-8")
+    text = (REPO / "docs" / "experiments" / E006_DOC).read_text()
+    for marker in E006_BLOCKS:
+        text = replace_block(text, marker, "pending")
+    (docs / E006_DOC).write_text(text, encoding="utf-8")
 
     cfg = yaml.safe_load((REPO / "params.yaml").read_text())
     cfg["features"]["weights"] = fparams["weights"]
@@ -402,7 +409,15 @@ def test_build_policy_names_and_niche_switch(ctx: deck_eval.DeckContext) -> None
 def test_jobs_two_gives_the_same_summary_as_jobs_one(
     ctx: deck_eval.DeckContext,
 ) -> None:
-    names = ["popularity", "knn-tfidf", "history", "discovery-niche"]
+    names = [
+        "popularity",
+        "knn-tfidf",
+        "history",
+        "discovery-niche",
+        "explore",
+        "deck-fixed",
+        "deck-v1",
+    ]
     policies = {n: deck_eval.build_policy(n, ctx, ctx.deck_cfg) for n in names}
     one = deck_eval.run(replace(ctx, jobs=1), policies, ctx.users)
     two = deck_eval.run(replace(ctx, jobs=2), policies, ctx.users)
@@ -537,7 +552,7 @@ def test_report_only_evaluates_report_users_and_fills_blocks(
         assert f"| {policy} |" in m4
     assert "| discovery |" not in m4
     assert "Per-source breakdown" in m4
-    for policy in deck_eval.REPORT_POLICIES:
+    for policy in deck_eval.E005_POLICIES:
         assert f"| {policy} |" in m5
     assert "| policy | cohort | n_users |" in m5  # the cohort table follows
     for block in (m4, m5, _block(e004, "BAR:E004"), _block(e005, "BAR:E005")):
@@ -576,7 +591,7 @@ def test_report_second_run_is_identical(world: World) -> None:
         assert _cli(world, "report", out, docs) == 0
         res = json.loads(out.read_text())
         res["meta"].pop("run_seconds")
-        runs.append((res, [(docs / n).read_text() for n in DOCS]))
+        runs.append((res, [(docs / n).read_text() for n in (*DOCS, E006_DOC)]))
     assert runs[0] == runs[1]
 
 
@@ -590,7 +605,8 @@ def test_report_with_jobs_matches_serial(world: World) -> None:
     a["meta"].pop("run_seconds")
     b["meta"].pop("run_seconds")
     assert a == b
-    for name in DOCS:
+    assert a["verdict"] == b["verdict"]
+    for name in (*DOCS, E006_DOC):
         assert (docs1 / name).read_text() == (docs2 / name).read_text()
 
 
@@ -607,3 +623,197 @@ def test_cli_errors(world: World, capsys: pytest.CaptureFixture[str]) -> None:
     (docs / "E004_history.md").write_text("no markers here", encoding="utf-8")
     assert _cli(world, "report", out, docs) != 0
     assert not out.exists()
+
+
+# ---- E006: mixer verdict, M5.4 bar, example decks -----------------------------------
+
+
+def _stat(mean: float, half: float = 0.1) -> dict[str, float]:
+    return {"mean": mean, "ci_low": mean - half, "ci_high": mean + half}
+
+
+def _entry(history: float, watchlist: float, coverage: float, half: float = 0.1) -> Any:
+    return {
+        "session": {
+            "history_yield": _stat(history, half),
+            "watchlist_yield": _stat(watchlist, half),
+        },
+        "coverage_session": coverage,
+    }
+
+
+def _fake(v1: Any, fixed: Any) -> dict[str, Any]:
+    """popularity history_yield 10 (0.9 x = 9), knn-tfidf watchlist_yield 1."""
+    return {
+        "popularity": _entry(10.0, 0.5, 0.02),
+        "knn-tfidf": _entry(5.0, 1.0, 0.1),
+        "deck-v1": v1,
+        "deck-fixed": fixed,
+    }
+
+
+GOOD = _entry(9.5, 2.0, 0.1)  # passes all three M5.4 checks
+LOW_COV = _entry(9.5, 2.0, 0.01)  # misses coverage only
+
+
+def test_verdict_more_checks_wins() -> None:
+    v = deck_eval.mix_verdict(_fake(GOOD, LOW_COV), 0.05)
+    assert v["adaptive"] is True
+    assert v["checks_passed"] == {"deck-v1": 3, "deck-fixed": 2}
+    assert "more M5.4 checks" in v["reason"]
+    # more checks wins even when the other variant has the higher watchlist yield
+    v = deck_eval.mix_verdict(_fake(LOW_COV, _entry(9.5, 9.0, 0.1)), 0.05)
+    assert v["adaptive"] is False
+    assert v["checks_passed"] == {"deck-v1": 2, "deck-fixed": 3}
+    # a failed history check counts too
+    v = deck_eval.mix_verdict(_fake(_entry(8.0, 2.0, 0.1), GOOD), 0.05)
+    assert v["adaptive"] is False and v["checks_passed"]["deck-v1"] == 2
+
+
+def test_verdict_equal_checks_higher_watchlist_unless_cis_overlap() -> None:
+    fixed_higher = _entry(9.5, 3.0, 0.1)
+    v = deck_eval.mix_verdict(_fake(GOOD, fixed_higher), 0.05)
+    assert v["adaptive"] is False and v["cis_overlap"] is False
+    assert v["checks_passed"] == {"deck-v1": 3, "deck-fixed": 3}
+    higher_v1 = _entry(9.5, 4.0, 0.1)
+    v = deck_eval.mix_verdict(_fake(higher_v1, GOOD), 0.05)
+    assert v["adaptive"] is True and "overlap" not in v["reason"]
+    # CIs overlap: keep adaptive whichever mean is higher
+    for fixed in (_entry(9.5, 2.05, 0.1), _entry(9.5, 1.95, 0.1)):
+        v = deck_eval.mix_verdict(_fake(GOOD, fixed), 0.05)
+        assert v["adaptive"] is True and v["cis_overlap"] is True
+        assert "CIs overlap; kept adaptive" in v["reason"]
+    # a missing watchlist mean keeps adaptive
+    nan = _entry(9.5, float("nan"), 0.1)
+    assert deck_eval.mix_verdict(_fake(GOOD, nan), 0.05)["adaptive"] is True
+
+
+def test_bar_table_e006_has_three_checks_per_deck() -> None:
+    table = deck_eval.bar_table_e006(_fake(GOOD, LOW_COV), 0.05, "NOTE")
+    rows = [ln for ln in table.splitlines() if ln.startswith("| M5.4")]
+    assert len(rows) == 6
+    assert sum("deck-v1" in r for r in rows) == 3
+    assert [r.count("| pass |") for r in rows] == [1, 1, 1, 1, 1, 0]
+    assert "0.9 x popularity" in rows[0]
+    assert table.endswith("NOTE")
+
+
+def _toy_items(n: int = 120) -> tuple[ItemIndex, np.ndarray]:
+    """n films: ids 1..n, popularity a seeded permutation, six cycled genres,
+    languages alternating en / fr, every film released before the cutoff."""
+    rng = np.random.default_rng(3)
+    genre_ids = np.array([18, 27, 35, 36, 878, 10749], dtype=np.int64)
+    genres = np.zeros((n, len(genre_ids)), dtype=bool)
+    genres[np.arange(n), np.arange(n) % len(genre_ids)] = True
+    items = ItemIndex(
+        movie_ids=np.arange(1, n + 1, dtype=np.int64),
+        popularity=rng.permutation(n).astype(np.float64) + 1.0,
+        release_ts=np.zeros(n, dtype=np.int64),
+        genres=genres,
+        genre_ids=genre_ids,
+    )
+    return items, np.where(np.arange(n) % 4 < 2, "en", "fr")
+
+
+def _col(items: ItemIndex, genre: int) -> np.ndarray:
+    return np.asarray(items.genres[:, list(items.genre_ids).index(genre)])
+
+
+def test_example_users_follow_the_brief_and_are_deterministic() -> None:
+    items, lang = _toy_items()
+    a, b, c = deck_eval.example_users(items, lang)
+    assert deck_eval.example_users(items, lang) == [a, b, c]
+    ids = items.movie_ids
+    row = {int(m): i for i, m in enumerate(ids)}
+
+    # (a) the 20 most popular Science Fiction films, most popular first
+    scifi = np.flatnonzero(_col(items, 878))
+    want = scifi[np.argsort(-items.popularity[scifi], kind="stable")][:20]
+    assert [m for m, _ in a.feedback] == [int(ids[r]) for r in want]
+    assert {act for _, act in a.feedback} == {Action.LIKE}
+
+    # (b) 20 popular Romance / Comedy likes, 5 Horror dislikes, no film twice
+    likes = [row[m] for m, act in b.feedback if act is Action.LIKE]
+    dislikes = [row[m] for m, act in b.feedback if act is Action.DISLIKE]
+    assert len(likes) == 20 and len(dislikes) == 5 and not set(likes) & set(dislikes)
+    assert all(_col(items, 10749)[r] or _col(items, 35)[r] for r in likes)
+    assert all(_col(items, 27)[r] for r in dislikes)
+    horror = np.flatnonzero(_col(items, 27))
+    top_horror = horror[np.argsort(-items.popularity[horror])][:5]
+    assert dislikes == top_horror.tolist()
+
+    # (c) Drama / History inside the 0.3 to 0.7 percentile band, French first
+    rows_c = [row[m] for m, _ in c.feedback]
+    pct = items.popularity_pct
+    assert len(rows_c) >= 3
+    assert all(0.3 <= pct[r] <= 0.7 for r in rows_c)
+    assert all(_col(items, 18)[r] or _col(items, 36)[r] for r in rows_c)
+    flags = [bool(lang[r] != "en") for r in rows_c]
+    assert flags == sorted(flags, reverse=True)  # non-English films lead
+    assert flags[0]
+    # without a language column the order is popularity alone
+    _, _, c2 = deck_eval.example_users(items, None)
+    pops = [items.popularity[row[m]] for m, _ in c2.feedback]
+    assert pops == sorted(pops, reverse=True)
+
+
+def test_example_users_skip_films_without_a_release_date() -> None:
+    items, lang = _toy_items()
+    scifi = np.flatnonzero(_col(items, 878))
+    top = int(scifi[np.argmax(items.popularity[scifi])])
+    undated = items.release_ts.copy()
+    undated[top] = np.iinfo(np.int64).max
+    a, _, _ = deck_eval.example_users(replace(items, release_ts=undated), lang)
+    assert int(items.movie_ids[top]) not in {m for m, _ in a.feedback}
+    assert len(a.feedback) == 19  # the toy catalog has 20 sci-fi films
+
+
+def test_example_decks_on_the_synthetic_catalog(ctx: deck_eval.DeckContext) -> None:
+    text = deck_eval.example_decks(ctx)
+    assert text == deck_eval.example_decks(ctx)
+    assert "Film data comes from TMDB" in text
+    assert text.count("| position | title | year | source |") == 3
+    titles = set(pd.read_csv(FIX / "movies.csv")["title"].fillna(""))
+    sources = {"history", "discovery", "explore"}
+    rows = [ln for ln in text.splitlines() if re.match(r"\| \d+ \|", ln)]
+    assert rows
+    for ln in rows:
+        _, _, title, year, source, _ = (c.strip() for c in ln.split("|"))
+        assert title in titles and source in sources
+        assert re.fullmatch(r"\d{4}", year)
+
+
+def test_report_fills_the_e006_blocks(world: World, ctx: deck_eval.DeckContext) -> None:
+    docs = _copy_docs(world, "docs_e006")
+    out = world.root / "deck_metrics_e006.json"
+    assert _cli(world, "report", out, docs) == 0
+    res = json.loads(out.read_text())
+    assert {"explore", "deck-fixed", "deck-v1"} <= set(res["policies"])
+    for name in ("explore", "deck-fixed", "deck-v1"):
+        assert res["policies"][name]["n_users"] == len(ctx.report)
+
+    before = (world.docs / E006_DOC).read_text()
+    after = (docs / E006_DOC).read_text()
+    assert _strip(after) == _strip(before)  # nothing outside the blocks changes
+    for marker in E006_BLOCKS:
+        assert "pending" not in _block(after, marker)
+    metrics = _block(after, "METRICS:E006")
+    for name in deck_eval.E006_POLICIES:
+        assert f"| {name} |" in metrics
+    assert "| deck-v1 | history |" in metrics and "| deck-fixed | history |" in metrics
+    assert "| policy | cohort | n_users |" in metrics
+    assert "| deck-v1 | niche |" in metrics and "| explore | niche |" not in metrics
+    bar = _block(after, "BAR:E006")
+    assert len([ln for ln in bar.splitlines() if ln.startswith("| M5.4")]) == 6
+    assert "0.9 x popularity" in bar
+    verdict = _block(after, "VERDICT:E006")
+    for block in (metrics, bar, verdict):
+        assert "derived from MovieLens (research use only)" in block
+    v = res["verdict"]
+    assert isinstance(v["adaptive"], bool)
+    assert f"`deck.mix.adaptive: {str(v['adaptive']).lower()}`" in verdict
+    assert v["reason"] in verdict
+    assert v["checks_passed"].keys() == {"deck-v1", "deck-fixed"}
+    assert "Film data comes from TMDB" in _block(after, "EXAMPLES:E006")
+    for name, tag in DOCS.items():  # the E004 / E005 blocks keep working
+        assert "pending" not in _block((docs / name).read_text(), f"BAR:{tag}")

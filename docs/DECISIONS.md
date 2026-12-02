@@ -130,7 +130,7 @@ Source: Owner, Run C plan (2 Dec 2026)
 
 ### D23 Deck evaluation protocol
 Status: PROPOSED (2 Dec 2026)
-Seeded 50/50 tune/report user split. Tune on the tune half only and report on the other. 10 rounds in session mode. Long-tail metrics (films below the catalog's median popularity) and user cohorts (terciles of the popularity of each user's pre-cutoff likes). Bootstrap CIs. MovieLens-tuned numbers are marked (research licence).
+Seeded 50/50 tune/report user split. Tune on the tune half only and report on the other. 10 rounds in session mode. Long-tail metrics (films outside the catalog's top 20% by popularity (`eval.tail_pct: 0.8`; at the median only 6% of MovieLens ratings are tail, so the metric was ~0 for every method)) and user cohorts (terciles of the popularity of each user's pre-cutoff likes). Bootstrap CIs. MovieLens-tuned numbers are marked (research licence).
 Source: Run C, Phase 5 (PR #8)
 
 ### D24 not_for_me in the deck
