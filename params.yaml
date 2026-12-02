@@ -162,3 +162,20 @@ deck:                       # Phase 5 deck policy. Values marked "tuned" are tun
     mmr_lambda: 0.8
     pool_factor: 3
     max_per_collection: 2
+deck_tune:                  # Phase 5 tuning grids (tune half only). Tuned on MovieLens (research licence).
+  jobs: 4                   # worker processes over users (fork); results identical to jobs: 1
+  history:                  # coordinate ascent over the boosts, w_pop fixed (only ratios matter); session mode
+    w_sim: [0.0, 0.15, 0.3, 0.6, 1.0]
+    w_coll: [0.0, 0.15, 0.3, 0.6]
+    w_people: [0.0, 0.1, 0.2, 0.4]
+    w_era: [0.0, 0.05, 0.1, 0.2]
+    min_coverage_ratio: 3.0 # coverage (session) >= this x popularity's
+  discovery:                # full grid; ranking mode
+    w_pop: [0.0, 0.05, 0.1, 0.2, 0.4]
+    alpha: [0.25, 0.5, 1.0]
+    min_coverage: 0.05      # coverage (ranking) floor
+  niche:                    # beta grid for the niche-aware variant, on top of the tuned discovery weights
+    beta: [0.25, 0.5, 0.75, 1.0]
+  compare:
+    low_w_pop: 0.02         # "discovery with a fixed low w_pop" in the side-by-side table
+  extra_round: true         # one extra, wider round per source after the first (owner request)

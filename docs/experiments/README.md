@@ -8,6 +8,8 @@ Each `E00x_*.md` file is one experiment record, written to the template in `docs
 | `E001_knn.md` | Does content kNN beat random, popularity and genre? | random, popularity, genre, knn-tfidf |
 | `E002_clustering.md` | Does capping cards per cluster help, and is there cluster structure? | knn-tfidf, knn-diverse |
 | `E003_text.md` | Do sentence embeddings beat TF-IDF for the text block? | knn-tfidf, knn-embeddings |
+| `E004_history.md` | Does the history scoring rule surface more seen films than popularity, with at least 3x the coverage? | popularity, knn-tfidf, history |
+| `E005_discovery.md` | Does multi-interest discovery match kNN TF-IDF on recall and hit rate with coverage of at least 5%, and does the niche-aware weight help niche users? | popularity, knn-tfidf, history, discovery-lowpop, discovery, discovery-niche |
 
 The tables in these records sit between `<!-- METRICS:E00x -->` and `<!-- /METRICS:E00x -->` markers. They say `pending M2.R` until the real run below replaces them. Do not edit the numbers by hand: they are written by `apps/eval/evaluate.py`, and text outside the markers is left alone.
 
