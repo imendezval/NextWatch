@@ -84,15 +84,62 @@ Adoption rule (owner): adopt only if the variant keeps every bar and improves ni
 ## Bar checks (report half)
 
 <!-- BAR:E005 -->
-pending report run (`python -m apps.eval.deck_eval report`)
+| check | value [CI] | target | result | CIs overlap? |
+|---|---|---|---|---|
+| M5.3: discovery ranking recall@20 vs knn-tfidf | 0.067 [0.056, 0.079] | >= 0.042 [0.034, 0.050] | pass | no |
+| M5.3: discovery ranking hit_rate@20 vs knn-tfidf | 0.597 [0.541, 0.650] | >= 0.505 [0.449, 0.558] | pass | yes |
+| M5.3: discovery ranking coverage | 0.053 | >= 0.05 | pass | n/a (no CI) |
+| M5.3: discovery-niche ranking recall@20 vs knn-tfidf | 0.066 [0.055, 0.078] | >= 0.042 [0.034, 0.050] | pass | no |
+| M5.3: discovery-niche ranking hit_rate@20 vs knn-tfidf | 0.587 [0.531, 0.640] | >= 0.505 [0.449, 0.558] | pass | yes |
+| M5.3: discovery-niche ranking coverage | 0.056 | >= 0.05 | pass | n/a (no CI) |
+| Niche variant: niche-cohort tail_recall@20 vs discovery | 0.004 [0.000, 0.010] | > 0.002 [0.000, 0.006] | pass | yes |
+| Niche variant: mainstream-cohort recall@20 vs discovery's CI low | 0.091 [0.067, 0.116] | >= 0.067 (CI low of discovery's 0.090 [0.067, 0.114]) | pass | yes |
+
+A check passes on the point estimate. Where the two CIs overlap the record must not claim a clear win.
+
+Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42, derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /BAR:E005 -->
 
 ## Results (report half)
 
 <!-- METRICS:E005 -->
-pending report run (`python -m apps.eval.deck_eval report`)
+| policy | history_yield | watchlist_yield | tail_watchlist_yield | recall@20 | hit_rate@20 | tail_recall@20 | pop_pct (session) | coverage (session) | coverage (ranking) |
+|---|---|---|---|---|---|---|---|---|---|
+| popularity | 15.8 [14.1, 17.5] | 2.7 [2.4, 2.9] | 0.0 [0.0, 0.0] | 0.059 [0.050, 0.070] | 0.564 [0.505, 0.617] | 0.000 [0.000, 0.000] | 0.977 [0.976, 0.978] | 0.025 | 0.006 |
+| knn-tfidf | 10.9 [9.6, 12.1] | 2.2 [1.9, 2.4] | 0.3 [0.3, 0.4] | 0.042 [0.034, 0.050] | 0.505 [0.449, 0.558] | 0.008 [0.004, 0.013] | 0.803 [0.795, 0.811] | 0.227 | 0.054 |
+| history | 17.9 [16.1, 19.7] | 2.9 [2.7, 3.2] | 0.0 [0.0, 0.0] | 0.074 [0.063, 0.085] | 0.640 [0.587, 0.693] | 0.002 [0.000, 0.005] | 0.950 [0.948, 0.952] | 0.086 | 0.041 |
+| discovery-lowpop | 10.0 [8.9, 11.1] | 2.1 [1.9, 2.3] | 0.3 [0.2, 0.4] | 0.052 [0.042, 0.063] | 0.518 [0.459, 0.571] | 0.019 [0.010, 0.029] | 0.801 [0.792, 0.810] | 0.267 | 0.086 |
+| discovery | 13.6 [12.2, 15.1] | 2.8 [2.5, 3.1] | 0.1 [0.1, 0.2] | 0.067 [0.056, 0.079] | 0.597 [0.541, 0.650] | 0.002 [0.000, 0.005] | 0.914 [0.911, 0.917] | 0.158 | 0.053 |
+| discovery-niche | 13.5 [12.2, 15.0] | 2.7 [2.5, 3.0] | 0.1 [0.1, 0.2] | 0.066 [0.055, 0.078] | 0.587 [0.531, 0.640] | 0.004 [0.001, 0.008] | 0.910 [0.907, 0.914] | 0.165 | 0.056 |
+
+| policy | cohort | n_users | watchlist_yield | tail_watchlist_yield | recall@20 | tail_recall@20 | pop_pct (ranking) |
+|---|---|---|---|---|---|---|---|
+| popularity | mainstream | 98 | 2.5 [2.2, 2.9] | 0.0 [0.0, 0.0] | 0.093 [0.072, 0.115] | 0.000 [0.000, 0.000] | 0.996 [0.995, 0.996] |
+| popularity | middle | 107 | 2.6 [2.2, 3.1] | 0.0 [0.0, 0.0] | 0.046 [0.032, 0.063] | 0.000 [0.000, 0.000] | 0.995 [0.994, 0.995] |
+| popularity | niche | 98 | 2.9 [2.3, 3.5] | 0.0 [0.0, 0.0] | 0.040 [0.029, 0.052] | 0.000 [0.000, 0.000] | 0.994 [0.994, 0.995] |
+| knn-tfidf | mainstream | 98 | 1.7 [1.5, 2.0] | 0.2 [0.1, 0.2] | 0.052 [0.037, 0.069] | 0.005 [0.000, 0.014] | 0.879 [0.871, 0.886] |
+| knn-tfidf | middle | 107 | 2.3 [1.9, 2.7] | 0.4 [0.3, 0.5] | 0.037 [0.023, 0.053] | 0.005 [0.001, 0.011] | 0.848 [0.838, 0.857] |
+| knn-tfidf | niche | 98 | 2.4 [2.0, 2.9] | 0.5 [0.3, 0.6] | 0.038 [0.027, 0.050] | 0.013 [0.005, 0.024] | 0.801 [0.785, 0.817] |
+| history | mainstream | 98 | 2.6 [2.2, 3.0] | 0.0 [0.0, 0.0] | 0.096 [0.073, 0.119] | 0.000 [0.000, 0.000] | 0.959 [0.956, 0.962] |
+| history | middle | 107 | 3.1 [2.6, 3.6] | 0.0 [0.0, 0.0] | 0.068 [0.052, 0.089] | 0.003 [0.000, 0.009] | 0.948 [0.945, 0.951] |
+| history | niche | 98 | 3.1 [2.6, 3.6] | 0.0 [0.0, 0.1] | 0.060 [0.044, 0.078] | 0.002 [0.000, 0.004] | 0.949 [0.946, 0.952] |
+| discovery-lowpop | mainstream | 98 | 1.6 [1.4, 1.9] | 0.1 [0.1, 0.2] | 0.072 [0.048, 0.096] | 0.028 [0.004, 0.070] | 0.890 [0.879, 0.899] |
+| discovery-lowpop | middle | 107 | 2.2 [1.8, 2.6] | 0.3 [0.2, 0.5] | 0.048 [0.032, 0.068] | 0.019 [0.008, 0.031] | 0.835 [0.819, 0.849] |
+| discovery-lowpop | niche | 98 | 2.4 [1.9, 2.9] | 0.4 [0.3, 0.5] | 0.038 [0.026, 0.050] | 0.011 [0.004, 0.018] | 0.768 [0.744, 0.791] |
+| discovery | mainstream | 98 | 2.3 [1.9, 2.6] | 0.0 [0.0, 0.1] | 0.090 [0.067, 0.114] | 0.004 [0.000, 0.011] | 0.945 [0.942, 0.949] |
+| discovery | middle | 107 | 2.9 [2.5, 3.4] | 0.2 [0.1, 0.2] | 0.063 [0.046, 0.086] | 0.001 [0.000, 0.003] | 0.933 [0.929, 0.936] |
+| discovery | niche | 98 | 3.1 [2.6, 3.8] | 0.1 [0.1, 0.2] | 0.048 [0.036, 0.062] | 0.002 [0.000, 0.006] | 0.925 [0.921, 0.928] |
+| discovery-niche | mainstream | 98 | 2.2 [1.9, 2.6] | 0.1 [0.0, 0.1] | 0.091 [0.067, 0.116] | 0.004 [0.000, 0.011] | 0.943 [0.939, 0.948] |
+| discovery-niche | middle | 107 | 2.9 [2.4, 3.3] | 0.2 [0.1, 0.2] | 0.061 [0.043, 0.083] | 0.004 [0.000, 0.011] | 0.928 [0.924, 0.932] |
+| discovery-niche | niche | 98 | 3.1 [2.6, 3.7] | 0.2 [0.1, 0.3] | 0.047 [0.033, 0.060] | 0.004 [0.000, 0.010] | 0.914 [0.910, 0.919] |
+
+Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42, derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /METRICS:E005 -->
 
 ## Verdict
 
-TBD (filled after the run)
+Pass. On the report half, discovery (`alpha 0.5, w_pop 0.3, max_k 8, likes_per_interest 3`) has recall@20 0.067 [0.056, 0.079] against kNN TF-IDF's 0.042 [0.034, 0.050] (CIs do not overlap), hit rate@20 0.597 against 0.505 (CIs overlap) and ranking coverage 0.053, just above the 5% floor. The coverage margin is thin: a slightly larger `w_pop` would fail it.
+
+Mainstream against niche: the tuned weights lean on popularity (ranking pop_pct 0.91 to 0.95 by cohort), so long-tail recall is near zero for every cohort. `discovery-lowpop` (`w_pop 0`) finds far more of the tail (0.011 to 0.028) at lower overall recall. Recall is the bar, so the bar picks the popular end; the explore source (10% of every deck) is what reaches beyond it.
+
+Niche-aware variant (M5.3b): not adopted, `deck.niche.enabled: false` stays. With beta 1.0 it keeps every M5.3 bar and the mainstream recall, and the niche-cohort tail recall moves from 0.002 [0.000, 0.006] to 0.004 [0.000, 0.010]. That passes the adoption rule on point estimates, but the CIs overlap almost entirely (a handful of hits among 98 users), and the full-deck bars were not measured with it on. It goes to Phase 8 next to M8.1, to retest once there is personal data with real tail films. Turning it on is one line (`deck.niche.enabled: true`) if the owner prefers.

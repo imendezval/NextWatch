@@ -66,15 +66,39 @@ Tune half only: n = 302 users of 605 sampled, ml-latest-small, 10 session rounds
 ## Bar checks (report half)
 
 <!-- BAR:E004 -->
-pending report run (`python -m apps.eval.deck_eval report`)
+| check | value [CI] | target | result | CIs overlap? |
+|---|---|---|---|---|
+| M5.2: history session history_yield vs popularity | 17.9 [16.1, 19.7] | >= 15.8 [14.1, 17.5] | pass | yes |
+| M5.2: history session coverage | 0.086 | >= 3 x popularity's 0.025 | pass | n/a (no CI) |
+
+A check passes on the point estimate. Where the two CIs overlap the record must not claim a clear win.
+
+Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42, derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /BAR:E004 -->
 
 ## Results (report half)
 
 <!-- METRICS:E004 -->
-pending report run (`python -m apps.eval.deck_eval report`)
+| policy | history_yield | watchlist_yield | tail_watchlist_yield | recall@20 | hit_rate@20 | tail_recall@20 | pop_pct (session) | coverage (session) | coverage (ranking) |
+|---|---|---|---|---|---|---|---|---|---|
+| popularity | 15.8 [14.1, 17.5] | 2.7 [2.4, 2.9] | 0.0 [0.0, 0.0] | 0.059 [0.050, 0.070] | 0.564 [0.505, 0.617] | 0.000 [0.000, 0.000] | 0.977 [0.976, 0.978] | 0.025 | 0.006 |
+| knn-tfidf | 10.9 [9.6, 12.1] | 2.2 [1.9, 2.4] | 0.3 [0.3, 0.4] | 0.042 [0.034, 0.050] | 0.505 [0.449, 0.558] | 0.008 [0.004, 0.013] | 0.803 [0.795, 0.811] | 0.227 | 0.054 |
+| history | 17.9 [16.1, 19.7] | 2.9 [2.7, 3.2] | 0.0 [0.0, 0.0] | 0.074 [0.063, 0.085] | 0.640 [0.587, 0.693] | 0.002 [0.000, 0.005] | 0.950 [0.948, 0.952] | 0.086 | 0.041 |
+
+Per-source breakdown (session; averaged over the users that saw the source):
+
+| policy | source | share of cards | history_yield | watchlist_yield |
+|---|---|---|---|---|
+| popularity | popularity | 1.00 [1.00, 1.00] | 15.8 [14.1, 17.5] | 2.7 [2.4, 2.9] |
+| knn-tfidf | knn-tfidf | 0.88 [0.88, 0.89] | 9.4 [8.3, 10.7] | 2.0 [1.8, 2.3] |
+| knn-tfidf | knn-tfidf:cold | 0.14 [0.12, 0.15] | 25.5 [23.5, 27.9] | 3.7 [3.1, 4.2] |
+| history | history | 1.00 [1.00, 1.00] | 17.9 [16.1, 19.7] | 2.9 [2.7, 3.2] |
+
+Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42, derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /METRICS:E004 -->
 
 ## Verdict
 
-TBD (filled after the run)
+Pass. On the report half the tuned history rule (`w_sim 1.0, w_coll 0, w_people 0.05, w_era 0.05`, `w_pop 1.0`) reaches session history yield 17.9 [16.1, 19.7] against popularity's 15.8 [14.1, 17.5], with 3.4 times its coverage (0.086 vs 0.025). The two yield CIs overlap, so this is "at least as good as popularity, with much wider coverage", not a clear win on yield.
+
+What the tuning says: similarity to seen films is the boost that matters; once it is in, the same-collection boost only hurts (it is 0), and shared people and era help only at a small weight (0.05 each; larger values lower the yield). The rule stays popularity-led (session pop_pct 0.95), as expected for "have you seen it". A trained P(seen) model from the owner's own swipes stays in Phase 8 (M8.2).

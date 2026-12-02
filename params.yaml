@@ -145,7 +145,7 @@ deck:                       # Phase 5 deck policy. Values marked "tuned" are tun
     alpha: 0.5
     radius_penalty: 1.0
     w_pop: 0.3
-  niche:                    # M5.3b. beta tuned (E005); adoption decided on the report half
+  niche:                    # M5.3b. beta tuned (E005); not adopted on the report half (D26), Phase 8 todo
     enabled: false
     prior_strength: 10
     prior_u: 0.1            # niche prior = 1 - typical MovieLens user mean pop_pct (~0.9); tuned on MovieLens (research licence)

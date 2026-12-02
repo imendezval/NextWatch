@@ -137,3 +137,13 @@ Source: Run C, Phase 5 (PR #8)
 Status: PROPOSED (2 Dec 2026)
 `not_for_me` is a weaker, wider negative anchor than dislike (lower weight, lower cosine radius). MovieLens can't produce it, so it is covered by unit tests only.
 Source: Run C, Phase 5 (PR #8)
+
+### D25 The app serves deck-v1 with the adaptive mix
+Status: PROPOSED (2 Dec 2026)
+`/deck` serves the Phase 5 deck (`deck-v1`) by default, with the adaptive history share (`deck.mix.adaptive: true`, start 70/20/10). Fixed and adaptive tied within noise on the report half (E006), so the roadmap design is kept. The Phase 4 random deck stays available with `NEXTWATCH_DECK_POLICY=random-v0`, and the app falls back to it, with a warning, if the feature vectors are missing or don't match the catalog.
+Source: Run C, Phase 5 (PR #8)
+
+### D26 Niche-aware popularity weight stays off
+Status: PROPOSED (2 Dec 2026)
+M5.3b is built (`deck.niche`) but off. On the report half it kept every bar, but the niche-cohort tail-recall gain (0.002 to 0.004) was within noise (E005). Retest on personal data in Phase 8, next to M8.1.
+Source: Run C, Phase 5 (PR #8)

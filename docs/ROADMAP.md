@@ -433,6 +433,7 @@ Evaluation protocol: weights are tuned on a seeded half of the MovieLens users a
 **Goal:** use real swipes to improve. Each milestone ships **only if** it beats the current policy on held-out data from your own users (time split) without worsening the guardrails. The data thresholds are starting hypotheses.
 
 - **M8.1 Exploration via bandit.** Thompson sampling over the source mix per user, replacing the fixed 10%. Log selection probabilities.
+  - Todo from M5.3b: retest the niche-aware popularity weight (`deck.niche`, built but off) on personal data. On MovieLens it kept every bar but its tail-recall gain was within noise (E005).
 - **M8.2 Retrain on your own data.** Train a P(seen) model and retrain the discovery weights on app events, and drop the MovieLens pre-training if your own data is enough.
 - **M8.3 Item-item co-occurrence.** Collaborative filtering from likes and watchlists, once there are about 50 active users and 5k labelled events. Blend it with content scores.
 - **M8.4 Implicit ALS / BPR experiments.** Use them only with enough data. Seen ≠ liked and skip ≠ negative, so the signal mapping follows §2.1.
@@ -574,10 +575,10 @@ Next step:
 | M4.2 API | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
 | M4.3 One-page swipe UI | ☑ | [#4](https://github.com/imendezval/NextWatch/pull/4) |
 | M4.4 Dogfooding | ☐ | |
-| M5.1 Multi-interest profile | ☐ | |
-| M5.2 History source (scoring rule) | ☐ | |
-| M5.3 Discovery source | ☐ | |
-| M5.4 Deck mixer | ☐ | |
+| M5.1 Multi-interest profile | ☑ | [#8](https://github.com/imendezval/NextWatch/pull/8) |
+| M5.2 History source (scoring rule) | ☑ (E004) | [#8](https://github.com/imendezval/NextWatch/pull/8) |
+| M5.3 Discovery source | ☑ (E005; niche variant M5.3b not adopted, Phase 8 todo) | [#8](https://github.com/imendezval/NextWatch/pull/8) |
+| M5.4 Deck mixer | ☑ (E006; adaptive kept) | [#8](https://github.com/imendezval/NextWatch/pull/8) |
 | M6.1 Change sync | ☐ | |
 | M6.2 Weekly scheduled job | ☐ | |
 | M7.1 Auth and isolation | ☐ | |
