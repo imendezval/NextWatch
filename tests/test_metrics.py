@@ -6,11 +6,14 @@ import pytest
 from apps.eval.metrics import (
     aggregate,
     bootstrap_ci,
+    cohort_labels,
     coverage,
     ranking_metrics,
     session_metrics,
+    source_metrics,
+    user_pop_score,
 )
-from apps.eval.simulator import ShownCard
+from apps.eval.simulator import ShownCard, SimUser
 from apps.recsys.items import ItemIndex
 from apps.recsys.policy import Action
 
@@ -60,6 +63,7 @@ def test_session_empty_is_nan() -> None:
         "history_yield",
         "label_yield",
         "watchlist_yield",
+        "tail_watchlist_yield",
         "ild",
         "pop_pct",
     }
@@ -233,3 +237,130 @@ def test_aggregate_drops_nan_per_metric() -> None:
 
 def test_aggregate_empty() -> None:
     assert aggregate([], 10, 0) == {}
+
+
+# ---- long tail -----------------------------------------------------------
+
+
+def test_tail_watchlist_yield_by_hand() -> None:
+    items = _items()  # pct of film m is (m-1)/9; tail (< 0.5) = films 1..5
+    cards = [
+        _card(1, Action.WATCHLIST, 0),  # tail watchlist
+        _card(2, Action.LIKE, 0),  # tail, not watchlist
+        _card(6, Action.WATCHLIST, 0),  # head watchlist
+        _card(5, Action.WATCHLIST, 1),  # tail watchlist (pct 4/9 < 0.5)
+    ]
+    m = session_metrics(cards, items, None)
+    assert m["tail_watchlist_yield"] == pytest.approx(100 * 2 / 4)
+    assert m["watchlist_yield"] == pytest.approx(100 * 3 / 4)
+    m = session_metrics(cards, items, None, tail_pct=0.2)  # only films 1, 2
+    assert m["tail_watchlist_yield"] == pytest.approx(100 * 1 / 4)
+    # the other metrics do not depend on tail_pct
+    assert m["history_yield"] == pytest.approx(100 * 1 / 4)
+    assert m["pop_pct"] == pytest.approx(np.mean([0, 1, 5, 4]) / 9)
+
+
+def test_tail_recall_at_k_by_hand() -> None:
+    items = _items()
+    # relevant: tail films 1, 2 and head film 8; the list hits 1 and 8
+    m = ranking_metrics([1, 8, 6], {1, 2, 8}, 3, items, None)
+    assert m["tail_recall_at_k"] == pytest.approx(1 / 2)
+    assert m["recall_at_k"] == pytest.approx(2 / 3)
+    # tail films beyond k do not count
+    m = ranking_metrics([8, 6, 1], {1, 2, 8}, 2, items, None)
+    assert m["tail_recall_at_k"] == 0.0
+    # no tail relevant film: NaN, while the other metrics stay defined
+    m = ranking_metrics([8, 1], {8, 9}, 2, items, None)
+    assert math.isnan(m["tail_recall_at_k"])
+    assert m["recall_at_k"] == pytest.approx(1 / 2)
+    # no relevant film at all: NaN too
+    assert math.isnan(ranking_metrics([1], set(), 1, items, None)["tail_recall_at_k"])
+    m = ranking_metrics([1, 8], {1, 2, 8}, 2, items, None, tail_pct=0.2)
+    assert m["tail_recall_at_k"] == pytest.approx(1 / 2)
+
+
+# ---- source_metrics ------------------------------------------------------
+
+
+def test_source_metrics_two_sources() -> None:
+    cards = [
+        ShownCard(1, Action.LIKE, 0, 0, "history"),
+        ShownCard(2, Action.WATCHLIST, 0, 1, "history"),
+        ShownCard(3, Action.SKIP, 0, 2, "history"),
+        ShownCard(4, Action.SKIP, 0, 3, "history"),
+        ShownCard(5, Action.WATCHLIST, 1, 0, "discovery"),
+        ShownCard(6, Action.DISLIKE, 1, 1, "discovery"),
+    ]
+    m = source_metrics(cards)
+    assert set(m) == {
+        "share:history",
+        "history_yield:history",
+        "watchlist_yield:history",
+        "share:discovery",
+        "history_yield:discovery",
+        "watchlist_yield:discovery",
+    }
+    assert m["share:history"] + m["share:discovery"] == pytest.approx(1.0)
+    assert m["share:history"] == pytest.approx(4 / 6)
+    assert m["history_yield:history"] == pytest.approx(100 * 1 / 4)
+    assert m["watchlist_yield:history"] == pytest.approx(100 * 1 / 4)
+    assert m["share:discovery"] == pytest.approx(2 / 6)
+    assert m["history_yield:discovery"] == pytest.approx(100 * 1 / 2)
+    assert m["watchlist_yield:discovery"] == pytest.approx(100 * 1 / 2)
+    assert source_metrics([]) == {}
+
+
+def test_source_metrics_absent_source_averages_over_users_that_had_it() -> None:
+    a = source_metrics([ShownCard(1, Action.WATCHLIST, 0, 0, "explore")])
+    b = source_metrics([ShownCard(2, Action.SKIP, 0, 0, "history")])
+    agg = aggregate([a, b], 20, 0)
+    assert agg["share:explore"]["n_users"] == 1
+    assert agg["share:history"]["n_users"] == 1
+    assert agg["watchlist_yield:explore"]["mean"] == pytest.approx(100.0)
+
+
+# ---- user niche score and cohorts ----------------------------------------
+
+
+def test_user_pop_score_uses_likes_and_only_pre_cutoff() -> None:
+    items = _items()  # pct of film m is (m-1)/9
+    pre = {1: 5.0, 3: 4.0, 9: 2.0, 99: 5.0}  # 99 is not in the index
+    user = SimUser(1, 100, pre, frozenset({10}))
+    assert user_pop_score(user, items, 4.0) == pytest.approx(np.mean([0, 2]) / 9)
+    # a post-cutoff blockbuster does not change it
+    other = SimUser(1, 100, pre, frozenset({10, 9, 8}))
+    assert user_pop_score(other, items, 4.0) == user_pop_score(user, items, 4.0)
+
+
+def test_user_pop_score_falls_back_to_all_pre_films() -> None:
+    items = _items()
+    user = SimUser(1, 100, {2: 1.0, 4: 3.0, 99: 1.0}, frozenset({10}))
+    assert user_pop_score(user, items, 4.0) == pytest.approx(np.mean([1, 3]) / 9)
+    assert math.isnan(
+        user_pop_score(SimUser(2, 100, {99: 5.0}, frozenset()), items, 4.0)
+    )
+
+
+def test_cohort_labels_terciles_and_nan() -> None:
+    scores = [0.1, 0.9, 0.5, 0.2, 0.8, 0.4]
+    assert cohort_labels(scores) == [
+        "niche",
+        "mainstream",
+        "middle",
+        "niche",
+        "mainstream",
+        "middle",
+    ]
+    assert cohort_labels([0.1, float("nan"), 0.9, 0.5]) == [
+        "niche",
+        "middle",
+        "mainstream",
+        "middle",
+    ]
+    assert cohort_labels([]) == []
+    assert cohort_labels([float("nan")]) == ["middle"]
+    # deterministic and independent of the order of the scores
+    rev = cohort_labels(scores[::-1])
+    assert rev == cohort_labels(scores)[::-1]
+    # ties on a threshold fall to the lower cohort
+    assert cohort_labels([0.5, 0.5, 0.5]) == ["niche"] * 3

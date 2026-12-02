@@ -116,4 +116,50 @@ eval:                   # M2.R: real-data evaluation, derived from MovieLens (re
   n_rounds: 5
   k: 20                 # list length in ranking mode
   n_boot: 1000
+  tail_pct: 0.5         # a film is "tail" when its popularity percentile is below this
+  split_frac: 0.5       # share of sampled users in the tune half (rest is report)
+  deck_rounds: 10       # session rounds for Phase 5 deck evaluation
   policies: [random, popularity, genre, knn-tfidf, knn-embeddings, knn-diverse]
+deck:                       # Phase 5 deck policy. Values marked "tuned" are tuned on MovieLens (research licence).
+  seed: 0
+  batch_size: 20
+  profile:                  # M5.1, profile_version p1
+    version: p1
+    max_k: 5
+    likes_per_interest: 5
+    w_watchlist: 0.5
+    w_dislike: 1.0
+    dislike_radius: 0.6     # cosine to a disliked film at/above which the strong penalty applies (narrow)
+    nfm_weight: 0.5         # not_for_me anchors are weaker ...
+    nfm_radius: 0.45        # ... and wider (lower cosine threshold)
+  history:                  # M5.2 scoring rule
+    w_pop: 1.0
+    w_sim: 0.3
+    w_coll: 0.3
+    w_people: 0.2
+    w_era: 0.1
+    max_anchors: 100        # most recent seen films used for the similarity term
+    max_per_collection: 2
+  discovery:                # M5.3
+    alpha: 0.5
+    radius_penalty: 1.0
+    w_pop: 0.1
+    w_pop_grid: [0.0, 0.05, 0.1, 0.2, 0.4]
+  niche:                    # M5.3b
+    enabled: false
+    prior_strength: 10
+    prior_u: 0.5
+    beta: 0.5
+    min_scale: 0.5
+  explore:
+    min_pop_pct: 0.3
+  mix:                      # M5.4, policy_version deck-v1
+    start: [0.7, 0.2, 0.1]  # history / discovery / explore
+    adaptive: true
+    window: 50
+    min_history: 0.3
+    max_history: 0.8
+    yield_ref: 0.5
+    mmr_lambda: 0.8
+    pool_factor: 3
+    max_per_collection: 2

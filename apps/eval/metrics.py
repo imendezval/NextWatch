@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from apps.eval.simulator import ShownCard
+from apps.eval.simulator import ShownCard, SimUser
 from apps.recsys.items import ItemIndex
 from apps.recsys.policy import LABEL_ACTIONS, SEEN_ACTIONS, Action
 
@@ -28,7 +28,15 @@ NAN = float("nan")
 # a scipy.sparse matrix (scipy is never imported here).
 Vectors = Any
 
-SESSION_KEYS = ("history_yield", "label_yield", "watchlist_yield", "ild", "pop_pct")
+SESSION_KEYS = (
+    "history_yield",
+    "label_yield",
+    "watchlist_yield",
+    "tail_watchlist_yield",
+    "ild",
+    "pop_pct",
+)
+COHORTS = ("mainstream", "middle", "niche")
 
 
 def _gram(vectors: Vectors, rows: np.ndarray) -> np.ndarray:
@@ -58,12 +66,15 @@ def session_metrics(
     cards: Sequence[ShownCard],
     items: ItemIndex,
     vectors: Vectors | None,
+    tail_pct: float = 0.5,
 ) -> dict[str, float]:
     """Metrics of one user's simulated session.
 
     history_yield: seen cards (like, dislike, seen_neutral) per 100 cards.
     label_yield: like or dislike per 100 cards.
     watchlist_yield: watchlist per 100 cards (discovery hits in the session).
+    tail_watchlist_yield: watchlist cards on tail films (popularity_pct <
+        tail_pct) per 100 cards; all cards are in the denominator.
     ild: mean over batches (grouped by ShownCard.round) of the mean pairwise
         cosine distance within the batch; batches with < 2 cards are ignored,
         NaN if none or if vectors is None.
@@ -73,6 +84,10 @@ def session_metrics(
     if n == 0:
         return {k: NAN for k in SESSION_KEYS}
     actions = [c.action for c in cards]
+    is_tail = items.popularity_pct[items.rows([c.movie_id for c in cards])] < tail_pct
+    n_tail_watch = sum(
+        a == Action.WATCHLIST and bool(t) for a, t in zip(actions, is_tail, strict=True)
+    )
     batches: dict[int, list[int]] = defaultdict(list)
     for c in cards:
         batches[c.round].append(c.movie_id)
@@ -86,9 +101,35 @@ def session_metrics(
         "history_yield": 100.0 * sum(a in SEEN_ACTIONS for a in actions) / n,
         "label_yield": 100.0 * sum(a in LABEL_ACTIONS for a in actions) / n,
         "watchlist_yield": 100.0 * sum(a == Action.WATCHLIST for a in actions) / n,
+        "tail_watchlist_yield": 100.0 * n_tail_watch / n,
         "ild": float(np.mean(ilds)) if ilds else NAN,
         "pop_pct": _pop_pct(items, [c.movie_id for c in cards]),
     }
+
+
+def source_metrics(cards: Sequence[ShownCard]) -> dict[str, float]:
+    """Per-source breakdown of one user's session.
+
+    For each distinct `ShownCard.source` s in the session: `share:{s}` (fraction
+    of the cards, 0 to 1), `history_yield:{s}` and `watchlist_yield:{s}` (per 100
+    cards of that source). A source absent from the session has no keys at all
+    (not NaN, not 0), so `aggregate` averages each key over the users that had
+    that source. An empty session gives an empty dict.
+    """
+    n = len(cards)
+    by_source: dict[str, list[Action]] = defaultdict(list)
+    for c in cards:
+        by_source[c.source].append(c.action)
+    out: dict[str, float] = {}
+    for s in sorted(by_source):
+        actions = by_source[s]
+        m = len(actions)
+        out[f"share:{s}"] = m / n
+        out[f"history_yield:{s}"] = 100.0 * sum(a in SEEN_ACTIONS for a in actions) / m
+        out[f"watchlist_yield:{s}"] = (
+            100.0 * sum(a == Action.WATCHLIST for a in actions) / m
+        )
+    return out
 
 
 def ranking_metrics(
@@ -97,6 +138,7 @@ def ranking_metrics(
     k: int,
     items: ItemIndex,
     vectors: Vectors | None,
+    tail_pct: float = 0.5,
 ) -> dict[str, float]:
     """Discovery metrics of one user's top-k list against post-cutoff films.
 
@@ -105,6 +147,8 @@ def ranking_metrics(
     and `aggregate` drops NaN values.
     ndcg_at_k uses binary relevance, DCG = sum 1/log2(rank + 1) with rank
     starting at 1, ideal over min(|relevant|, k).
+    tail_recall_at_k = hits on tail relevant films / number of tail relevant
+    films (tail: popularity_pct < tail_pct); NaN when the user has none.
     ild and pop_pct describe the top-k list itself.
     """
     top = list(ranked[:k])
@@ -114,7 +158,9 @@ def ranking_metrics(
         "pop_pct": _pop_pct(items, top),
     }
     if not rel:
-        out.update(recall_at_k=NAN, ndcg_at_k=NAN, hit_rate_at_k=NAN)
+        out.update(
+            recall_at_k=NAN, ndcg_at_k=NAN, hit_rate_at_k=NAN, tail_recall_at_k=NAN
+        )
         return out
     gains = [1.0 if m in rel else 0.0 for m in top]
     hits = sum(gains)
@@ -123,7 +169,19 @@ def ranking_metrics(
     out["recall_at_k"] = hits / len(rel)
     out["ndcg_at_k"] = dcg / ideal if ideal > 0 else 0.0
     out["hit_rate_at_k"] = 1.0 if hits > 0 else 0.0
+    tail_rel = {m for m in rel if _is_tail(items, m, tail_pct)}
+    out["tail_recall_at_k"] = (
+        len(tail_rel.intersection(top)) / len(tail_rel) if tail_rel else NAN
+    )
     return out
+
+
+def _is_tail(items: ItemIndex, movie_id: int, tail_pct: float) -> bool:
+    """True if the film is in the index and its popularity_pct < tail_pct."""
+    pos = int(np.searchsorted(items.movie_ids, movie_id))
+    if pos >= len(items.movie_ids) or items.movie_ids[pos] != movie_id:
+        return False
+    return bool(items.popularity_pct[pos] < tail_pct)
 
 
 def coverage(shown_lists: Iterable[Iterable[int]], n_catalog: int) -> float:
@@ -136,6 +194,58 @@ def coverage(shown_lists: Iterable[Iterable[int]], n_catalog: int) -> float:
     for lst in shown_lists:
         union.update(int(m) for m in lst)
     return len(union) / n_catalog if n_catalog > 0 else NAN
+
+
+def user_pop_score(user: SimUser, items: ItemIndex, like_threshold: float) -> float:
+    """Niche score of a user: mean popularity_pct of what they like.
+
+    Mean over the films in `user.pre` rated >= like_threshold that are in the
+    index; with none of those, mean over all `user.pre` films in the index; NaN
+    if there are none at all. Only the pre-cutoff history is used, so nothing
+    after the cutoff leaks into the score. A high score means a mainstream taste.
+    """
+    ids = np.fromiter(user.pre, dtype=np.int64, count=len(user.pre))
+    ratings = np.fromiter(user.pre.values(), dtype=np.float64, count=len(user.pre))
+    in_index = np.isin(ids, items.movie_ids)
+    ids, ratings = ids[in_index], ratings[in_index]
+    liked = ids[ratings >= like_threshold]
+    chosen = liked if liked.size else ids
+    if chosen.size == 0:
+        return NAN
+    return float(items.popularity_pct[items.rows(chosen)].mean())
+
+
+def cohort_thresholds(scores: Sequence[float]) -> tuple[float, float]:
+    """(low, high) = the 1/3 and 2/3 quantiles of the non-NaN scores; NaN, NaN if none."""
+    v = np.asarray(scores, dtype=np.float64)
+    v = v[~np.isnan(v)]
+    if v.size == 0:
+        return (NAN, NAN)
+    lo, hi = np.quantile(v, [1 / 3, 2 / 3])
+    return (float(lo), float(hi))
+
+
+def cohort_labels(scores: Sequence[float]) -> list[str]:
+    """Tercile cohorts of user scores: mainstream / middle / niche.
+
+    Terciles are taken over the non-NaN scores (`cohort_thresholds`). Cohorts
+    are ordered by score, niche (lowest) < middle < mainstream (highest); a
+    score equal to a threshold goes to the lower cohort: score <= low is
+    niche, score <= high is middle, anything above is mainstream. NaN scores
+    are middle. Deterministic, and independent of the order of the scores.
+    """
+    lo, hi = cohort_thresholds(scores)
+    out: list[str] = []
+    for x in scores:
+        if math.isnan(x):
+            out.append("middle")
+        elif x <= lo:
+            out.append("niche")
+        elif x <= hi:
+            out.append("middle")
+        else:
+            out.append("mainstream")
+    return out
 
 
 def bootstrap_ci(
