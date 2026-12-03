@@ -236,6 +236,68 @@ def test_seen_actions_all_boost(action: Action) -> None:
     assert _top(src, [(8, action)])[0] == 7
 
 
+# ---- dislikes: no boost (optional) and a penalty -------------------------
+
+
+def test_boost_from_dislikes_off_drops_dislikes_from_every_boost() -> None:
+    items = _items()
+    meta = _meta(items, collections={8: 5, 7: 5}, directors={8: 42, 6: 42})
+    p = HistoryParams(
+        w_sim=0.3,
+        w_coll=0.3,
+        w_people=0.2,
+        w_era=0,
+        boost_from_dislikes=False,
+        **_BOOST,  # type: ignore[arg-type]
+    )
+    src = _source(p, meta, xn=_xn((5, 8)))
+    assert _top(src, [(8, Action.DISLIKE)]) == [1, 2, 3, 4, 5, 6, 7, 9]
+    # likes and seen-neutral films still boost
+    for action in (Action.LIKE, Action.SEEN_NEUTRAL):
+        assert _top(src, [(8, action)])[:3] == [7, 5, 6]
+
+
+def test_dislike_penalty_pushes_similar_films_down() -> None:
+    p = HistoryParams(w_pop=1.0, w_sim=0, w_coll=0, w_people=0, w_era=0, w_neg=0.5)
+    src = _source(p, xn=_xn((2, 8)))  # film 2 resembles disliked film 8
+    # film 2: pop_pct 0.875 - 0.5 * cos 0.71 = 0.52, just above film 5's 0.5
+    assert _top(src, [(8, Action.DISLIKE)]) == [1, 3, 4, 2, 5, 6, 7, 9]
+
+
+@pytest.mark.parametrize("action", [Action.DISLIKE, Action.NOT_FOR_ME])
+def test_negative_actions_penalize(action: Action) -> None:
+    p = HistoryParams(w_pop=1.0, w_sim=0, w_coll=0, w_people=0, w_era=0, w_neg=0.5)
+    src = _source(p, xn=_xn((2, 8)))
+    assert _top(src, [(8, action)])[:4] == [1, 3, 4, 2]
+
+
+@pytest.mark.parametrize("action", [Action.LIKE, Action.WATCHLIST, Action.SKIP])
+def test_other_actions_do_not_penalize(action: Action) -> None:
+    p = HistoryParams(w_pop=1.0, w_sim=0, w_coll=0, w_people=0, w_era=0, w_neg=0.5)
+    src = _source(p, xn=_xn((2, 8)))
+    assert _top(src, [(8, action)]) == [1, 2, 3, 4, 5, 6, 7, 9]
+
+
+def test_penalty_uses_last_action() -> None:
+    p = HistoryParams(w_pop=1.0, w_sim=0, w_coll=0, w_people=0, w_era=0, w_neg=0.5)
+    src = _source(p, xn=_xn((2, 8)))
+    # re-rated from dislike to like: no penalty any more
+    assert _top(src, [(8, Action.DISLIKE), (8, Action.LIKE)])[:2] == [1, 2]
+
+
+def test_w_neg_zero_and_boosts_from_dislikes_is_the_old_rule() -> None:
+    items = _items()
+    state = _state([(8, Action.DISLIKE), (7, Action.LIKE)])
+    meta = _meta(items, collections={8: 5, 6: 5})
+    cand = np.arange(5, dtype=np.int64)
+    old = HistoryParams()
+    assert old.w_neg == 0.0 and old.boost_from_dislikes
+    a = history_scores(state, items, _xn((3, 8)), meta, old, cand)
+    b = history_scores(state, items, _xn((3, 8)), meta, HistoryParams(w_neg=0.0), cand)
+    np.testing.assert_array_equal(a, b)
+    assert a[2] > items.popularity_pct[2]  # film 3 is boosted by the disliked film
+
+
 def test_feedback_films_never_returned() -> None:
     fb = [
         (8, Action.LIKE),
@@ -385,6 +447,15 @@ def test_from_cfg_round_trip() -> None:
     assert p == HistoryParams(**cfg)  # type: ignore[arg-type]
     assert isinstance(p.max_anchors, int) and isinstance(p.w_pop, float)
     assert HistoryParams.from_cfg({}) == HistoryParams()
+
+
+def test_from_cfg_dislike_fields() -> None:
+    p = HistoryParams.from_cfg({"w_neg": 0.5, "boost_from_dislikes": False})
+    assert p.w_neg == 0.5 and p.boost_from_dislikes is False
+    with pytest.raises(ValueError, match="w_neg"):
+        HistoryParams.from_cfg({"w_neg": -0.1})
+    with pytest.raises(ValueError, match="boost_from_dislikes"):
+        HistoryParams.from_cfg({"boost_from_dislikes": "no"})
 
 
 def test_from_cfg_unknown_key_raises() -> None:

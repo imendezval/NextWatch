@@ -110,7 +110,7 @@ Decisions approved in the Run C plan or made during Phase 5 (PR #8). Each stays 
 
 ### D19 History source is a scoring rule
 Status: PROPOSED (2 Dec 2026)
-Popularity plus boosts near seen films. No trained P(seen) model or Brier plot in Phase 5; a model may come in Phase 8.
+Popularity plus boosts near seen films. No trained P(seen) model or Brier plot in Phase 5; a model may come in Phase 8. Disliked films don't feed the boosts and push similar films down (`w_neg`), set by hand after the owner's review on 3 Dec 2026, at a small cost in MovieLens history yield (E004).
 Source: Owner, Run C plan (2 Dec 2026)
 
 ### D20 Deck text block is TF-IDF

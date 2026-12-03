@@ -139,7 +139,9 @@ deck:                       # Phase 5 deck policy. Values marked "tuned" are tun
     w_coll: 0.0
     w_people: 0.05
     w_era: 0.05
-    max_anchors: 100        # most recent seen films used for the similarity term
+    w_neg: 0.5              # penalty: max cosine to recent dislike / not_for_me films (set by hand, not tuned; E004)
+    boost_from_dislikes: false  # disliked films don't feed the boosts ("seen" but not "more like this")
+    max_anchors: 100        # most recent seen (and negative) films used for the similarity terms
     max_per_collection: 2
   discovery:                # M5.3. alpha and w_pop tuned (E005, MovieLens tune half, research licence)
     alpha: 0.5

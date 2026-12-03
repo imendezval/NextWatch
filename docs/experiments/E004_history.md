@@ -63,13 +63,32 @@ Chosen: w_sim = 1, w_coll = 0, w_people = 0.05, w_era = 0.05 (feasible: yes; 29 
 Tune half only: n = 302 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42. derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /TUNING:E004 -->
 
+## Dislikes (added 2026-12-03, after the owner's review)
+
+The tuned rule took similarity boosts from every seen film, dislikes included, so a user who disliked horror was offered more horror (E006 example deck (b)). Two settings now handle dislikes, set by hand rather than tuned, because MovieLens rewards "more like your dislikes" (a disliked film is still a seen film) while the app should not:
+
+- `boost_from_dislikes: false`: disliked films no longer feed any boost.
+- `w_neg: 0.5`: a penalty of `w_neg * max cos` to the most recent dislike and `not_for_me` films.
+
+Cost on the tune half (history source alone, session mode, 302 users; popularity's history yield is 15.0):
+
+| boost_from_dislikes | w_neg | history_yield (session) | coverage (session) |
+|---|---|---|---|
+| true | 0 (as tuned) | 17.10 [15.46, 18.89] | 0.083 |
+| false | 0 | 16.99 [15.35, 18.74] | 0.085 |
+| false | 0.25 | 16.78 [15.18, 18.52] | 0.087 |
+| **false** | **0.5 (chosen)** | **16.47 [14.83, 18.22]** | **0.090** |
+| false | 1.0 | 15.20 [13.65, 16.80] | 0.103 |
+
+0.5 is the largest value tried that keeps the yield clearly above popularity's, and it removes all four horror films from example deck (b). The report numbers below use it.
+
 ## Bar checks (report half)
 
 <!-- BAR:E004 -->
 | check | value [CI] | target | result | CIs overlap? |
 |---|---|---|---|---|
-| M5.2: history session history_yield vs popularity | 17.9 [16.1, 19.7] | >= 15.8 [14.1, 17.5] | pass | yes |
-| M5.2: history session coverage | 0.086 | >= 3 x popularity's 0.025 | pass | n/a (no CI) |
+| M5.2: history session history_yield vs popularity | 17.1 [15.4, 18.8] | >= 15.8 [14.1, 17.5] | pass | yes |
+| M5.2: history session coverage | 0.091 | >= 3 x popularity's 0.025 | pass | n/a (no CI) |
 
 A check passes on the point estimate. Where the two CIs overlap the record must not claim a clear win.
 
@@ -83,7 +102,7 @@ Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session roun
 |---|---|---|---|---|---|---|---|---|---|
 | popularity | 15.8 [14.1, 17.5] | 2.7 [2.4, 2.9] | 0.0 [0.0, 0.0] | 0.059 [0.050, 0.070] | 0.564 [0.505, 0.617] | 0.000 [0.000, 0.000] | 0.977 [0.976, 0.978] | 0.025 | 0.006 |
 | knn-tfidf | 10.9 [9.6, 12.1] | 2.2 [1.9, 2.4] | 0.3 [0.3, 0.4] | 0.042 [0.034, 0.050] | 0.505 [0.449, 0.558] | 0.008 [0.004, 0.013] | 0.803 [0.795, 0.811] | 0.227 | 0.054 |
-| history | 17.9 [16.1, 19.7] | 2.9 [2.7, 3.2] | 0.0 [0.0, 0.0] | 0.074 [0.063, 0.085] | 0.640 [0.587, 0.693] | 0.002 [0.000, 0.005] | 0.950 [0.948, 0.952] | 0.086 | 0.041 |
+| history | 17.1 [15.4, 18.8] | 2.9 [2.6, 3.2] | 0.0 [0.0, 0.0] | 0.070 [0.060, 0.081] | 0.607 [0.554, 0.663] | 0.002 [0.000, 0.005] | 0.951 [0.950, 0.953] | 0.091 | 0.042 |
 
 Per-source breakdown (session; averaged over the users that saw the source):
 
@@ -92,13 +111,13 @@ Per-source breakdown (session; averaged over the users that saw the source):
 | popularity | popularity | 1.00 [1.00, 1.00] | 15.8 [14.1, 17.5] | 2.7 [2.4, 2.9] |
 | knn-tfidf | knn-tfidf | 0.88 [0.88, 0.89] | 9.4 [8.3, 10.7] | 2.0 [1.8, 2.3] |
 | knn-tfidf | knn-tfidf:cold | 0.14 [0.12, 0.15] | 25.5 [23.5, 27.9] | 3.7 [3.1, 4.2] |
-| history | history | 1.00 [1.00, 1.00] | 17.9 [16.1, 19.7] | 2.9 [2.7, 3.2] |
+| history | history | 1.00 [1.00, 1.00] | 17.1 [15.4, 18.8] | 2.9 [2.6, 3.2] |
 
 Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42, derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /METRICS:E004 -->
 
 ## Verdict
 
-Pass. On the report half the tuned history rule (`w_sim 1.0, w_coll 0, w_people 0.05, w_era 0.05`, `w_pop 1.0`) reaches session history yield 17.9 [16.1, 19.7] against popularity's 15.8 [14.1, 17.5], with 3.4 times its coverage (0.086 vs 0.025). The two yield CIs overlap, so this is "at least as good as popularity, with much wider coverage", not a clear win on yield.
+Pass. On the report half the tuned history rule (`w_sim 1.0, w_coll 0, w_people 0.05, w_era 0.05`, `w_pop 1.0`), with the dislike settings above (`boost_from_dislikes: false`, `w_neg 0.5`), reaches session history yield 17.1 [15.4, 18.8] against popularity's 15.8 [14.1, 17.5], with 3.6 times its coverage (0.091 vs 0.025). Before the dislike fix it was 17.9 [16.1, 19.7]. The two yield CIs overlap, so this is "at least as good as popularity, with much wider coverage", not a clear win on yield.
 
 What the tuning says: similarity to seen films is the boost that matters; once it is in, the same-collection boost only hurts (it is 0), and shared people and era help only at a small weight (0.05 each; larger values lower the yield). The rule stays popularity-led (session pop_pct 0.95), as expected for "have you seen it". A trained P(seen) model from the owner's own swipes stays in Phase 8 (M8.2).

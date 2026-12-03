@@ -901,8 +901,8 @@ stages:
       size: 3711
     - path: apps/recsys/deck
       hash: md5
-      md5: 8f59b88a90818cf9343d1b506d7b34c8.dir
-      size: 148517
+      md5: 60125bb0da7cd937c59f5eacfb6407d2.dir
+      size: 151450
       nfiles: 18
     - path: apps/recsys/items.py
       hash: md5
@@ -973,6 +973,8 @@ stages:
             w_coll: 0.0
             w_people: 0.05
             w_era: 0.05
+            w_neg: 0.5
+            boost_from_dislikes: false
             max_anchors: 100
             max_per_collection: 2
           discovery:
@@ -1094,5 +1096,5 @@ stages:
     outs:
     - path: data/eval/deck_metrics.json
       hash: md5
-      md5: 29ebc83c8e4417222f924b54dffaf55c
-      size: 128581
+      md5: 71c5a855079bbf0cfedf48d89d0624de
+      size: 128623

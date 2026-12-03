@@ -346,7 +346,7 @@ Evaluation protocol: weights are tuned on a seeded half of the MovieLens users a
 - **Done when:** a test shows that liking sci-fi plus romcoms produces two interests, not one average. The profile is versioned.
 
 **M5.2 History source ("have you seen it")**
-- A scoring rule, not a trained model (owner decision, 2026-12-02: on MovieLens, popularity alone finds the most seen films, so a model has little to add before there is personal data): `s = w_pop · pop_pct + w_sim · max cos(seen, film) + w_coll · same_collection_as_seen + w_people · shares_director_or_top3_cast_with_seen + w_era · decade_affinity`, weights in `params.yaml` (`deck.history`), tuned on the MovieLens tune half.
+- A scoring rule, not a trained model (owner decision, 2026-12-02: on MovieLens, popularity alone finds the most seen films, so a model has little to add before there is personal data): `s = w_pop · pop_pct + w_sim · max cos(seen, film) + w_coll · same_collection_as_seen + w_people · shares_director_or_top3_cast_with_seen + w_era · decade_affinity − w_neg · max cos(disliked or not_for_me, film)`, weights in `params.yaml` (`deck.history`), tuned on the MovieLens tune half. Disliked films don't feed the boosts, and `w_neg` is set by hand (E004), so a user who dislikes horror is not offered more horror.
 - With every boost at 0 it returns exactly the popularity order. Cold start is the popularity order. At most 2 films per collection per batch.
 - A trained P(seen) model can come in Phase 8 from your own swipes (M8.2).
 - **Done when:** history source alone, session mode, report half: history yield ≥ popularity's and coverage ≥ 3× popularity's (`docs/experiments/E004_history.md`).
