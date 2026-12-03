@@ -116,4 +116,69 @@ eval:                   # M2.R: real-data evaluation, derived from MovieLens (re
   n_rounds: 5
   k: 20                 # list length in ranking mode
   n_boot: 1000
+  tail_pct: 0.8         # "tail" = popularity percentile below this. 0.8 = outside the top 20%; at 0.5 only 6% of MovieLens ratings are tail, so the metric is ~0 everywhere
+  split_frac: 0.5       # share of sampled users in the tune half (rest is report)
+  deck_rounds: 10       # session rounds for Phase 5 deck evaluation
   policies: [random, popularity, genre, knn-tfidf, knn-embeddings, knn-diverse]
+deck:                       # Phase 5 deck policy. Values marked "tuned" are tuned on MovieLens (research licence).
+  seed: 0
+  batch_size: 20
+  profile:                  # M5.1, profile_version p1
+    version: p1
+    max_k: 8
+    likes_per_interest: 3
+    w_watchlist: 0.5
+    w_dislike: 1.0
+    dislike_radius: 0.6     # cosine to a disliked film at/above which the strong penalty applies (narrow)
+    nfm_weight: 0.5         # not_for_me anchors are weaker ...
+    nfm_radius: 0.45        # ... and wider (lower cosine threshold)
+    max_neg_anchors: 100    # most recent dislike / not_for_me films used as penalty anchors (bounds /deck cost)
+  history:                  # M5.2 scoring rule. Boosts tuned (E004, MovieLens tune half, research licence)
+    w_pop: 1.0
+    w_sim: 1.0
+    w_coll: 0.0
+    w_people: 0.05
+    w_era: 0.05
+    w_neg: 0.5              # penalty: max cosine to recent dislike / not_for_me films (set by hand, not tuned; E004)
+    boost_from_dislikes: false  # disliked films don't feed the boosts ("seen" but not "more like this")
+    max_anchors: 100        # most recent seen (and negative) films used for the similarity terms
+    max_per_collection: 2
+  discovery:                # M5.3. alpha and w_pop tuned (E005, MovieLens tune half, research licence)
+    alpha: 0.5
+    radius_penalty: 1.0
+    w_pop: 0.3
+  niche:                    # M5.3b. beta tuned (E005); not adopted on the report half (D26), Phase 8 todo
+    enabled: false
+    prior_strength: 10
+    prior_u: 0.1            # niche prior = 1 - typical MovieLens user mean pop_pct (~0.9); tuned on MovieLens (research licence)
+    beta: 1.0
+    min_scale: 0.5
+  explore:
+    min_pop_pct: 0.3
+  mix:                      # M5.4, policy_version deck-v1
+    start: [0.7, 0.2, 0.1]  # history / discovery / explore
+    adaptive: true
+    window: 50
+    min_history: 0.3
+    max_history: 0.8
+    yield_ref: 0.5
+    mmr_lambda: 0.8
+    pool_factor: 3
+    max_per_collection: 2
+deck_tune:                  # Phase 5 tuning grids (tune half only). Tuned on MovieLens (research licence).
+  jobs: 4                   # worker processes over users (fork); results identical to jobs: 1
+  history:                  # coordinate ascent over the boosts, w_pop fixed (only ratios matter); session mode
+    w_sim: [0.0, 0.15, 0.3, 0.6, 1.0]
+    w_coll: [0.0, 0.15, 0.3, 0.6]
+    w_people: [0.0, 0.1, 0.2, 0.4]
+    w_era: [0.0, 0.05, 0.1, 0.2]
+    min_coverage_ratio: 3.0 # coverage (session) >= this x popularity's
+  discovery:                # full grid; ranking mode
+    w_pop: [0.0, 0.05, 0.1, 0.2, 0.4]
+    alpha: [0.25, 0.5, 1.0]
+    min_coverage: 0.05      # coverage (ranking) floor
+  niche:                    # beta grid for the niche-aware variant, on top of the tuned discovery weights
+    beta: [0.25, 0.5, 0.75, 1.0]
+  compare:
+    low_w_pop: 0.02         # "discovery with a fixed low w_pop" in the side-by-side table
+  extra_round: true         # one extra, wider round per source after the first (owner request)

@@ -42,8 +42,11 @@ class Clock:
 
 @pytest.fixture
 def settings(tmp_path: Path, curated_dir: Path) -> Settings:
+    # These tests cover the Phase 4 random deck; deck-v1 is tested in test_api_deck_policy.py.
     return Settings(
-        db_url=f"sqlite:///{tmp_path / 'app' / 'nw.db'}", curated_dir=str(curated_dir)
+        db_url=f"sqlite:///{tmp_path / 'app' / 'nw.db'}",
+        curated_dir=str(curated_dir),
+        deck_policy="random-v0",
     )
 
 
@@ -173,6 +176,7 @@ def test_health(client: TestClient, catalog: Catalog) -> None:
         "status": "ok",
         "catalog_size": len(catalog.ids),
         "catalog_version": catalog.version,
+        "deck_policy": "random-v0",
     }
 
 
@@ -806,6 +810,7 @@ def test_skip_deadline_follows_settings(
         curated_dir=str(curated_dir),
         skip_resurface_days=2,
         skip_max_resurfaces=0,
+        deck_policy="random-v0",
     )
     c = TestClient(create_app(custom, clock))
     h = new_user(c, "Cleo")
