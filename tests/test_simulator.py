@@ -49,6 +49,24 @@ def test_label_mapping(movie_id: int, expected: Action) -> None:
     assert _user().label(movie_id) == expected
 
 
+def test_superstar_only_labelled_when_threshold_is_set() -> None:
+    user = _user()  # ratings: 1: 4.0, 2: 2.5, 3: 3.0, 4: 5.0, 5: 0.5
+    assert SimParams().superstar_threshold is None
+    assert {user.label(m) for m in user.pre} == {
+        Action.LIKE,
+        Action.DISLIKE,
+        Action.SEEN_NEUTRAL,
+    }
+    star = SimParams(superstar_threshold=4.5)
+    assert user.label(4, star) == Action.SUPERSTAR
+    assert user.label(1, star) == Action.LIKE  # below the star threshold
+    assert user.label(3, star) == Action.SEEN_NEUTRAL
+    assert user.label(5, star) == Action.DISLIKE
+    assert user.label(10, star) == Action.WATCHLIST
+    exact = SimParams(superstar_threshold=4.0)  # >= : exactly at the threshold
+    assert user.label(1, exact) == Action.SUPERSTAR
+
+
 def test_label_never_not_for_me() -> None:
     user = _user()
     labels = {user.label(m) for m in range(0, 50)}

@@ -1,13 +1,15 @@
-"""Multi-interest taste profile (M5.1, profile_version "p1").
+"""Multi-interest taste profile (M5.1, profile_version "p2").
 
 Pure and deterministic: the profile is a function of (feedback, items, Xn,
 params, seed), rebuilt on every request. Nothing is trained or stored.
 
-Positives (like, watchlist) are clustered into k interest centroids so a user
-who likes sci-fi and romcoms gets two interests, not one blurry average.
-Dislikes and not_for_me films become negative anchors with their own weight
-and radius. Skips are dropped before anything else; seen films without a
-preference label (seen_neutral) only join `seen_rows`.
+Positives (like, superstar, watchlist, and seen_neutral "Meh" at a tiny
+weight) are clustered into k interest centroids so a user who likes sci-fi and
+romcoms gets two interests, not one blurry average. A superstar weighs
+`w_superstar` (about 2 likes). Dislikes and not_for_me films become negative
+anchors with their own weight and radius. Skips are dropped before anything
+else. Seen films always join `seen_rows`; with `w_meh == 0` a seen_neutral film
+joins nothing else.
 """
 
 from __future__ import annotations
@@ -35,15 +37,20 @@ class ProfileParams:
     dislike_radius / nfm_radius: cosine to an anchor at or above which its
     penalty applies. not_for_me is weaker (lower weight) and wider (lower
     cosine threshold) than dislike.
+    w_superstar / w_meh: positive weight of a superstar and of a seen_neutral
+    ("Meh") film, relative to a like at 1.0. Meh joins the positives only when
+    w_meh > 0; w_superstar=1, w_meh=0 reproduces the pre-p2 profile.
     max_neg_anchors: only the most recent dislike / not_for_me films (by the
     position of their last action in feedback) become anchors; bounds the
     per-request cost of the discovery penalty.
     """
 
-    version: str = "p1"
+    version: str = "p2"
     max_k: int = 5
     likes_per_interest: int = 5
     w_watchlist: float = 0.5
+    w_superstar: float = 2.0
+    w_meh: float = 0.1
     w_dislike: float = 1.0
     dislike_radius: float = 0.6
     nfm_weight: float = 0.5
@@ -65,7 +72,7 @@ class ProfileParams:
             v = getattr(p, name)
             if isinstance(v, bool) or not isinstance(v, int) or v < 1:
                 raise ValueError(f"profile.{name} must be an int >= 1, got {v!r}")
-        for name in ("w_watchlist", "w_dislike", "nfm_weight"):
+        for name in ("w_watchlist", "w_superstar", "w_meh", "w_dislike", "nfm_weight"):
             v = getattr(p, name)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
                 raise ValueError(f"profile.{name} must be a number >= 0, got {v!r}")
@@ -87,8 +94,8 @@ class TasteProfile:
     interest_mass: (k,) summed sample weight of each interest's members.
     neg_rows / neg_weights / neg_radii: negative anchors (dislikes first, then
         not_for_me), deduplicated, with per-anchor weight and radius.
-    seen_rows: item rows of like / dislike / seen_neutral films in feedback
-        order, deduplicated.
+    seen_rows: item rows of like / superstar / dislike / seen_neutral films in
+        feedback order, deduplicated.
     """
 
     version: str
@@ -134,7 +141,8 @@ def build_profile(
 
     Skips are dropped before "last action wins" (a like followed by a skip is
     still a like). Films not in `items` are ignored. k = min(max_k,
-    n_likes // likes_per_interest), at least 1 with any positive and at most
+    n_likes // likes_per_interest) where n_likes counts like and superstar
+    films (not meh, not watchlist), at least 1 with any positive and at most
     the number of distinct positive films; k = 1 is the weighted mean, k > 1
     a weighted KMeans on the sparse positive rows (sorted by item row, so the
     result does not depend on feedback order). Clusters with no mass or a zero
@@ -159,7 +167,9 @@ def build_profile(
         return rows[keep]
 
     like_rows = rows_of(Action.LIKE)
+    star_rows = rows_of(Action.SUPERSTAR)
     wl_rows = rows_of(Action.WATCHLIST)
+    meh_rows = rows_of(Action.SEEN_NEUTRAL) if params.w_meh > 0 else rows[:0]
     # Most recent negatives only; `latest` is ordered by last action.
     neg = [
         i
@@ -170,9 +180,14 @@ def build_profile(
     nfm_rows = rows[[i for i in neg if acts[i] == Action.NOT_FOR_ME]]
     seen = [i for i, a in enumerate(acts) if in_index[i] and a in SEEN_ACTIONS]
 
-    pos_rows = np.concatenate([like_rows, wl_rows])
+    pos_rows = np.concatenate([like_rows, star_rows, wl_rows, meh_rows])
     pos_w = np.concatenate(
-        [np.ones(len(like_rows)), np.full(len(wl_rows), params.w_watchlist)]
+        [
+            np.ones(len(like_rows)),
+            np.full(len(star_rows), params.w_superstar),
+            np.full(len(wl_rows), params.w_watchlist),
+            np.full(len(meh_rows), params.w_meh),
+        ]
     )
     order = np.argsort(pos_rows, kind="stable")
     pos_rows, pos_w = pos_rows[order], pos_w[order]
@@ -180,7 +195,8 @@ def build_profile(
     interests = np.empty((0, d), dtype=np.float64)
     mass = np.empty(0, dtype=np.float64)
     if len(pos_rows):
-        k = min(params.max_k, len(like_rows) // params.likes_per_interest)
+        n_likes = len(like_rows) + len(star_rows)
+        k = min(params.max_k, n_likes // params.likes_per_interest)
         k = min(max(k, 1), len(pos_rows))
         # float64 + canonical format: sklearn re-validates sparse input many
         # times in k-means++, and this halves its cost.

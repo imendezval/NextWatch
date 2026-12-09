@@ -123,11 +123,13 @@ eval:                   # M2.R: real-data evaluation, derived from MovieLens (re
 deck:                       # Phase 5 deck policy. Values marked "tuned" are tuned on MovieLens (research licence).
   seed: 0
   batch_size: 20
-  profile:                  # M5.1, profile_version p1
-    version: p1
+  profile:                  # M5.1, profile_version p2
+    version: p2
     max_k: 8
     likes_per_interest: 3
     w_watchlist: 0.5
+    w_superstar: 2.0   # owner prior: a star pulls ~2x a like (tuned in E007)
+    w_meh: 0.1   # owner prior: Meh = watched, tiny weight (tuned in E007)
     w_dislike: 1.0
     dislike_radius: 0.6     # cosine to a disliked film at/above which the strong penalty applies (narrow)
     nfm_weight: 0.5         # not_for_me anchors are weaker ...

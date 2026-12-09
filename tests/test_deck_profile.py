@@ -23,6 +23,7 @@ L, D, W, N, S = (  # like, dislike, watchlist, not_for_me, skip
     Action.SKIP,
 )
 NEUTRAL = Action.SEEN_NEUTRAL
+STAR = Action.SUPERSTAR
 
 # Catalog: ids 1-6 sci-fi (axis 0), 7-12 romcom (axis 1), 13-16 horror (axis 2),
 # 17-20 documentary (axis 3). Small deterministic noise on the last 4 columns.
@@ -100,7 +101,7 @@ def _same(a: TasteProfile, b: TasteProfile) -> None:
 def test_scifi_plus_romcoms_gives_two_interests_not_one_average() -> None:
     fb = _likes(range(1, 13))
     prof = _build(fb)
-    assert prof.version == "p1"
+    assert prof.version == "p2"
     assert prof.interests.shape == (2, _D)
     np.testing.assert_allclose(np.linalg.norm(prof.interests, axis=1), 1.0)
     np.testing.assert_allclose(prof.interest_mass, [6.0, 6.0])
@@ -131,7 +132,7 @@ def test_no_likes_means_no_interests() -> None:
     assert prof.interests.shape == (0, _D)
     assert prof.interests.dtype == np.float64
     assert prof.interest_mass.shape == (0,)
-    prof = _build([(1, D), (2, NEUTRAL), (3, S)])
+    prof = _build([(1, D), (2, NEUTRAL), (3, S)], ProfileParams(w_meh=0.0))
     assert prof.interests.shape == (0, _D)
 
 
@@ -203,11 +204,71 @@ def test_skips_change_nothing() -> None:
     _same(_build(base), _build(noisy))
 
 
-def test_seen_neutral_only_goes_to_seen_rows() -> None:
-    prof = _build([(2, NEUTRAL), (9, NEUTRAL)])
+def test_seen_neutral_only_goes_to_seen_rows_when_w_meh_is_zero() -> None:
+    prof = _build([(2, NEUTRAL), (9, NEUTRAL)], ProfileParams(w_meh=0.0))
     assert prof.interests.shape == (0, _D)
     assert prof.neg_rows.size == 0
     np.testing.assert_array_equal(prof.seen_rows, [1, 8])  # rows are id - 1
+
+
+def test_meh_joins_the_positives_with_a_tiny_weight_when_w_meh_is_positive() -> None:
+    fb = [(1, L), (2, L), (9, NEUTRAL)]
+    off = _build(fb, ProfileParams(w_meh=0.0))
+    on = _build(fb, ProfileParams(w_meh=0.1))
+    np.testing.assert_allclose(off.interest_mass, [2.0])
+    np.testing.assert_allclose(on.interest_mass, [2.1])
+    assert on.interests[0][1] > off.interests[0][1]  # pulled toward the romcom axis
+    np.testing.assert_array_equal(on.seen_rows, off.seen_rows)  # seen either way
+    # meh alone is enough for one interest, but never counts as a like for k
+    only = _build([(9, NEUTRAL)], ProfileParams(w_meh=0.1))
+    assert only.interests.shape == (1, _D)
+    many = [(i, NEUTRAL) for i in range(1, 21)]
+    assert _build(many, ProfileParams(w_meh=0.1)).interests.shape[0] == 1
+
+
+def test_superstar_pulls_harder_than_a_like() -> None:
+    p = ProfileParams(w_meh=0.0)
+    star = _build([(1, L), (7, STAR)], p)
+    like = _build([(1, L), (7, L)], p)
+    np.testing.assert_allclose(star.interest_mass, [3.0])  # 1 + w_superstar
+    assert star.interests[0][1] > like.interests[0][1]  # toward film 7 (romcom)
+    assert star.interests[0][0] < like.interests[0][0]
+    # ... and a 2x star equals two likes of the same film in the mean
+    twice = _build([(1, L), (7, L), (7, STAR)], p)
+    assert twice.interests.shape[0] == 1
+
+
+def test_superstar_counts_for_k_like_a_like() -> None:
+    fb = [(i, STAR) for i in range(1, 11)]  # 10 stars -> 10 // 5 = 2 clusters
+    assert _build(fb).interests.shape[0] == 2
+    mixed = [(i, L) for i in range(1, 6)] + [(i, STAR) for i in range(7, 12)]
+    assert _build(mixed).interests.shape[0] == 2
+    # meh and watchlist do not count
+    other = (
+        [(i, L) for i in range(1, 5)] + [(i, W) for i in range(7, 13)] + [(5, NEUTRAL)]
+    )
+    assert _build(other).interests.shape[0] == 1
+
+
+def test_superstar_with_w_superstar_one_matches_likes_exactly() -> None:
+    p = ProfileParams(w_superstar=1.0, w_meh=0.0)
+    all_like = _likes(range(1, 13)) + [(13, D), (14, N), (15, W), (16, NEUTRAL)]
+    swapped = [(m, STAR if m in (2, 4, 7, 9, 11) else a) for m, a in all_like]
+    assert swapped != all_like
+    _same(_build(all_like, p, seed=3), _build(swapped, p, seed=3))
+    # also in the k = 1 branch
+    _same(_build([(1, L), (7, L)], p), _build([(1, STAR), (7, L)], p))
+
+
+def test_zero_weight_positives_do_not_break_the_profile() -> None:
+    p = ProfileParams(w_superstar=0.0, w_meh=0.0)
+    only_stars = _build([(1, STAR), (2, STAR)], p)
+    assert only_stars.interests.shape == (0, _D)  # no mass -> no interest
+    np.testing.assert_array_equal(only_stars.seen_rows, [0, 1])
+    mixed = _build(_likes(range(1, 13)) + [(13, STAR), (14, STAR)], p)
+    assert mixed.interests.shape[0] >= 1
+    assert np.isfinite(mixed.interests).all()
+    assert (mixed.interest_mass > 0).all()
 
 
 def test_seen_rows_cover_like_dislike_neutral_in_feedback_order_deduplicated() -> None:
@@ -337,7 +398,8 @@ def test_from_cfg_round_trips_the_defaults() -> None:
     defaults = ProfileParams()
     assert ProfileParams.from_cfg(asdict(defaults)) == defaults
     assert ProfileParams.from_cfg({}) == defaults
-    assert defaults.version == "p1"
+    assert defaults.version == "p2"
+    assert (defaults.w_superstar, defaults.w_meh) == (2.0, 0.1)
     custom = ProfileParams.from_cfg({"version": "p2", "max_k": 3, "nfm_radius": 0.4})
     assert (custom.version, custom.max_k, custom.nfm_radius) == ("p2", 3, 0.4)
     assert custom.likes_per_interest == 5
@@ -360,6 +422,10 @@ def test_from_cfg_unknown_key_raises() -> None:
         {"max_neg_anchors": 0},
         {"max_neg_anchors": 1.5},
         {"w_watchlist": -0.1},
+        {"w_superstar": -0.1},
+        {"w_meh": -1},
+        {"w_meh": "tiny"},
+        {"w_superstar": True},
         {"w_dislike": -1},
         {"nfm_weight": -0.5},
         {"dislike_radius": 0.0},

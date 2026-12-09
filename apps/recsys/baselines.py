@@ -56,9 +56,11 @@ class GenreWeights:
     not_for_me: float = -0.5
 
     def of(self, action: Action) -> float:
-        """Weight of an action; skip and seen_neutral carry none."""
+        """Weight of an action; superstar counts as a like; skip and seen_neutral
+        carry none."""
         return {
             Action.LIKE: self.like,
+            Action.SUPERSTAR: self.like,
             Action.WATCHLIST: self.watchlist,
             Action.DISLIKE: self.dislike,
             Action.NOT_FOR_ME: self.not_for_me,

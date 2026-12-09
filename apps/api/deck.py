@@ -94,7 +94,11 @@ def select_deck(
 
 
 class FeedbackState(DeckState, Protocol):
-    """The `user_item_state` columns the adapter reads (a `UserItemState` row fits)."""
+    """The `user_item_state` columns the adapter reads (a `UserItemState` row fits).
+
+    A row may also carry `superstar: bool`; it is read with getattr (see `_action`)
+    so rows without that column still fit this protocol.
+    """
 
     preference: str
     on_watchlist: bool
@@ -104,7 +108,10 @@ class FeedbackState(DeckState, Protocol):
 def _action(state: FeedbackState) -> Action:
     """The row's current state as a policy action (not the raw last event)."""
     if state.preference == "like":
-        return Action.LIKE
+        # getattr: `superstar` is a newer column; rows without it are plain likes.
+        return Action.SUPERSTAR if getattr(state, "superstar", False) else Action.LIKE
+    if state.preference == "meh":
+        return Action.SEEN_NEUTRAL
     if state.preference == "dislike":
         return Action.DISLIKE
     if state.preference == "not_for_me":

@@ -150,6 +150,15 @@ def test_genre_like_pulls_genre_up() -> None:
     assert out == [3, 5, 6, 2, 7, 4, 9, 10, 8]
 
 
+def test_genre_superstar_counts_as_a_like() -> None:
+    g = GenrePolicy(_items())
+    pool = [2, 3, 4, 5, 6, 7, 8, 9, 10]
+    like = g.next_cards(_state(pool, [(1, Action.LIKE)]), 9)
+    star = g.next_cards(_state(pool, [(1, Action.SUPERSTAR)]), 9)
+    assert star == like
+    assert GenreWeights(like=2.0).of(Action.SUPERSTAR) == 2.0
+
+
 def test_genre_dislike_pushes_genre_down() -> None:
     g = GenrePolicy(_items())
     st = _state([2, 3, 4, 5, 6, 7, 8, 9, 10], [(1, Action.DISLIKE)])  # dislikes A
