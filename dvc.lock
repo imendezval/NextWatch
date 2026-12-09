@@ -645,12 +645,12 @@ stages:
     deps:
     - path: apps/eval/deck_eval.py
       hash: md5
-      md5: c7ab6dc7156002eca3582918c791f611
-      size: 61779
+      md5: 4221d4dc0ca79b03f1f70fc4d2246762
+      size: 69503
     - path: apps/eval/evaluate.py
       hash: md5
-      md5: 34742f03bcd594582c55c1ae8c394ac5
-      size: 28569
+      md5: 567c53eddd3306ae295ff7bf789e6221
+      size: 28701
     - path: apps/eval/metrics.py
       hash: md5
       md5: 06b527a79877a9294138c6f503c3a269
@@ -661,20 +661,20 @@ stages:
       size: 8650
     - path: apps/eval/simulator.py
       hash: md5
-      md5: b3f523e41eec36f02286fdb39744d0e6
-      size: 6024
+      md5: 36ab592b6e9b0860b0fdb90a6a47a442
+      size: 6274
     - path: apps/features/io.py
       hash: md5
       md5: d008616f371c06a5f62bc838439c390e
       size: 4267
     - path: apps/recsys/baselines.py
       hash: md5
-      md5: 6906b4cb0d0b4cba9e3049544e58daa7
-      size: 3711
+      md5: 07c045e709d8e6986cf234fe9a32ff32
+      size: 3788
     - path: apps/recsys/deck
       hash: md5
-      md5: 8f59b88a90818cf9343d1b506d7b34c8.dir
-      size: 148517
+      md5: 4398c07428d423d125699e6aeec2f423.dir
+      size: 153355
       nfiles: 18
     - path: apps/recsys/items.py
       hash: md5
@@ -682,12 +682,12 @@ stages:
       size: 4279
     - path: apps/recsys/knn.py
       hash: md5
-      md5: 321b666dc969c71efaceb2cf8cb3e40d
-      size: 4406
+      md5: b8aada48675db0c219269a3a118ea151
+      size: 4453
     - path: apps/recsys/policy.py
       hash: md5
-      md5: 0122339bc55bb4b0454a9b8502ea6f0b
-      size: 1940
+      md5: 0a183c3a6b7f7a2163f9e3359f0cf633
+      size: 2240
     - path: data/curated/catalog.parquet
       hash: md5
       md5: 60066498f3e992f76cbfb75e6a6278f3
@@ -730,238 +730,12 @@ stages:
           seed: 0
           batch_size: 20
           profile:
-            version: p1
-            max_k: 5
-            likes_per_interest: 5
-            w_watchlist: 0.5
-            w_dislike: 1.0
-            dislike_radius: 0.6
-            nfm_weight: 0.5
-            nfm_radius: 0.45
-            max_neg_anchors: 100
-          history:
-            w_pop: 1.0
-            w_sim: 0.3
-            w_coll: 0.3
-            w_people: 0.2
-            w_era: 0.1
-            max_anchors: 100
-            max_per_collection: 2
-          discovery:
-            alpha: 0.5
-            radius_penalty: 1.0
-            w_pop: 0.1
-          niche:
-            enabled: false
-            prior_strength: 10
-            prior_u: 0.1
-            beta: 0.5
-            min_scale: 0.5
-          explore:
-            min_pop_pct: 0.3
-          mix:
-            start:
-            - 0.7
-            - 0.2
-            - 0.1
-            adaptive: true
-            window: 50
-            min_history: 0.3
-            max_history: 0.8
-            yield_ref: 0.5
-            mmr_lambda: 0.8
-            pool_factor: 3
-            max_per_collection: 2
-        deck_tune:
-          jobs: 4
-          history:
-            w_sim:
-            - 0.0
-            - 0.15
-            - 0.3
-            - 0.6
-            - 1.0
-            w_coll:
-            - 0.0
-            - 0.15
-            - 0.3
-            - 0.6
-            w_people:
-            - 0.0
-            - 0.1
-            - 0.2
-            - 0.4
-            w_era:
-            - 0.0
-            - 0.05
-            - 0.1
-            - 0.2
-            min_coverage_ratio: 3.0
-          discovery:
-            w_pop:
-            - 0.0
-            - 0.05
-            - 0.1
-            - 0.2
-            - 0.4
-            alpha:
-            - 0.25
-            - 0.5
-            - 1.0
-            min_coverage: 0.05
-          niche:
-            beta:
-            - 0.25
-            - 0.5
-            - 0.75
-            - 1.0
-          compare:
-            low_w_pop: 0.02
-          extra_round: true
-        eval:
-          movielens_zip: data/external/movielens/ml-latest-small.zip
-          variant: ml-latest-small
-          n_users: 2000
-          seed: 42
-          cutoff_quantile: 0.8
-          min_ratings: 20
-          like_threshold: 4.0
-          dislike_threshold: 2.5
-          batch_size: 20
-          n_rounds: 5
-          k: 20
-          n_boot: 1000
-          tail_pct: 0.8
-          split_frac: 0.5
-          deck_rounds: 10
-          policies:
-          - random
-          - popularity
-          - genre
-          - knn-tfidf
-          - knn-embeddings
-          - knn-diverse
-        features.weights:
-          text: 1.0
-          genre: 0.6
-          people: 0.8
-          era: 0.3
-          runtime: 0.1
-          origin: 0.3
-          collection: 0.4
-          pop: 0.1
-        recsys:
-          text_source: tfidf
-          diversify:
-            pool_factor: 5
-            max_per_cluster: 3
-          knn:
-            like: 1.0
-            watchlist: 0.5
-          genre:
-            like: 1.0
-            watchlist: 0.5
-            dislike: -1.0
-            not_for_me: -0.5
-    outs:
-    - path: data/eval/deck_tuning.json
-      hash: md5
-      md5: 1908fab8b1f0f37c10e8d02822cd0a40
-      size: 74635
-  deck_report:
-    cmd: python -m apps.eval.deck_eval report
-    deps:
-    - path: apps/eval/deck_eval.py
-      hash: md5
-      md5: c7ab6dc7156002eca3582918c791f611
-      size: 61779
-    - path: apps/eval/evaluate.py
-      hash: md5
-      md5: 34742f03bcd594582c55c1ae8c394ac5
-      size: 28569
-    - path: apps/eval/metrics.py
-      hash: md5
-      md5: 06b527a79877a9294138c6f503c3a269
-      size: 11342
-    - path: apps/eval/seed_lists.py
-      hash: md5
-      md5: 9d2a7c3d9caf4b245d11c0bc154b40e0
-      size: 8650
-    - path: apps/eval/simulator.py
-      hash: md5
-      md5: b3f523e41eec36f02286fdb39744d0e6
-      size: 6024
-    - path: apps/features/io.py
-      hash: md5
-      md5: d008616f371c06a5f62bc838439c390e
-      size: 4267
-    - path: apps/recsys/baselines.py
-      hash: md5
-      md5: 6906b4cb0d0b4cba9e3049544e58daa7
-      size: 3711
-    - path: apps/recsys/deck
-      hash: md5
-      md5: 60125bb0da7cd937c59f5eacfb6407d2.dir
-      size: 151450
-      nfiles: 18
-    - path: apps/recsys/items.py
-      hash: md5
-      md5: d0a6a6b9a68f27598f63665515cb488c
-      size: 4279
-    - path: apps/recsys/knn.py
-      hash: md5
-      md5: 321b666dc969c71efaceb2cf8cb3e40d
-      size: 4406
-    - path: apps/recsys/policy.py
-      hash: md5
-      md5: 0122339bc55bb4b0454a9b8502ea6f0b
-      size: 1940
-    - path: data/curated/catalog.parquet
-      hash: md5
-      md5: 60066498f3e992f76cbfb75e6a6278f3
-      size: 180908
-    - path: data/curated/movie_cast.parquet
-      hash: md5
-      md5: 94dd8b631ef98cea1bdca478f8f97ecf
-      size: 30685106
-    - path: data/curated/movie_collection.parquet
-      hash: md5
-      md5: c14adc15e2e4adbde9e570674c4deb17
-      size: 150396
-    - path: data/curated/movie_crew.parquet
-      hash: md5
-      md5: 66b0c66ef211afd89af1d39c76e878bd
-      size: 31499644
-    - path: data/curated/movie_genres.parquet
-      hash: md5
-      md5: cd38b34aeef0fe3508dfdac709fad27a
-      size: 963477
-    - path: data/curated/movies.parquet
-      hash: md5
-      md5: ee42748b7996677359ec0ab4f1d84bd6
-      size: 11481801
-    - path: data/eval/interactions.parquet
-      hash: md5
-      md5: 7821602f77e4376bf3b0a709c8ba61cd
-      size: 779836
-    - path: data/features/item_vectors.npz
-      hash: md5
-      md5: 6adb5941596af367ecd52dcfb3d3cca7
-      size: 4869489
-    - path: data/features/manifest.json
-      hash: md5
-      md5: 01ac5809e6b8a991e9d0a09f97fe9d5e
-      size: 1165
-    params:
-      params.yaml:
-        deck:
-          seed: 0
-          batch_size: 20
-          profile:
-            version: p1
+            version: p2
             max_k: 8
             likes_per_interest: 3
             w_watchlist: 0.5
+            w_superstar: 2.0
+            w_meh: 0.1
             w_dislike: 1.0
             dislike_radius: 0.6
             nfm_weight: 0.5
@@ -1045,6 +819,260 @@ stages:
             - 0.5
             - 0.75
             - 1.0
+          ratings:
+            w_superstar:
+            - 1.0
+            - 1.5
+            - 2.0
+            - 3.0
+            w_meh:
+            - 0.0
+            - 0.1
+            - 0.25
+          superstar_threshold: 5.0
+          compare:
+            low_w_pop: 0.02
+          extra_round: true
+        eval:
+          movielens_zip: data/external/movielens/ml-latest-small.zip
+          variant: ml-latest-small
+          n_users: 2000
+          seed: 42
+          cutoff_quantile: 0.8
+          min_ratings: 20
+          like_threshold: 4.0
+          dislike_threshold: 2.5
+          batch_size: 20
+          n_rounds: 5
+          k: 20
+          n_boot: 1000
+          tail_pct: 0.8
+          split_frac: 0.5
+          deck_rounds: 10
+          policies:
+          - random
+          - popularity
+          - genre
+          - knn-tfidf
+          - knn-embeddings
+          - knn-diverse
+        features.weights:
+          text: 1.0
+          genre: 0.6
+          people: 0.8
+          era: 0.3
+          runtime: 0.1
+          origin: 0.3
+          collection: 0.4
+          pop: 0.1
+        recsys:
+          text_source: tfidf
+          diversify:
+            pool_factor: 5
+            max_per_cluster: 3
+          knn:
+            like: 1.0
+            watchlist: 0.5
+          genre:
+            like: 1.0
+            watchlist: 0.5
+            dislike: -1.0
+            not_for_me: -0.5
+    outs:
+    - path: data/eval/deck_tuning.json
+      hash: md5
+      md5: 707576f8d97e222107f83ce0ed847221
+      size: 79149
+  deck_report:
+    cmd: python -m apps.eval.deck_eval report
+    deps:
+    - path: apps/eval/deck_eval.py
+      hash: md5
+      md5: 4221d4dc0ca79b03f1f70fc4d2246762
+      size: 69503
+    - path: apps/eval/evaluate.py
+      hash: md5
+      md5: 567c53eddd3306ae295ff7bf789e6221
+      size: 28701
+    - path: apps/eval/metrics.py
+      hash: md5
+      md5: 06b527a79877a9294138c6f503c3a269
+      size: 11342
+    - path: apps/eval/seed_lists.py
+      hash: md5
+      md5: 9d2a7c3d9caf4b245d11c0bc154b40e0
+      size: 8650
+    - path: apps/eval/simulator.py
+      hash: md5
+      md5: 36ab592b6e9b0860b0fdb90a6a47a442
+      size: 6274
+    - path: apps/features/io.py
+      hash: md5
+      md5: d008616f371c06a5f62bc838439c390e
+      size: 4267
+    - path: apps/recsys/baselines.py
+      hash: md5
+      md5: 07c045e709d8e6986cf234fe9a32ff32
+      size: 3788
+    - path: apps/recsys/deck
+      hash: md5
+      md5: 4398c07428d423d125699e6aeec2f423.dir
+      size: 153355
+      nfiles: 18
+    - path: apps/recsys/items.py
+      hash: md5
+      md5: d0a6a6b9a68f27598f63665515cb488c
+      size: 4279
+    - path: apps/recsys/knn.py
+      hash: md5
+      md5: b8aada48675db0c219269a3a118ea151
+      size: 4453
+    - path: apps/recsys/policy.py
+      hash: md5
+      md5: 0a183c3a6b7f7a2163f9e3359f0cf633
+      size: 2240
+    - path: data/curated/catalog.parquet
+      hash: md5
+      md5: 60066498f3e992f76cbfb75e6a6278f3
+      size: 180908
+    - path: data/curated/movie_cast.parquet
+      hash: md5
+      md5: 94dd8b631ef98cea1bdca478f8f97ecf
+      size: 30685106
+    - path: data/curated/movie_collection.parquet
+      hash: md5
+      md5: c14adc15e2e4adbde9e570674c4deb17
+      size: 150396
+    - path: data/curated/movie_crew.parquet
+      hash: md5
+      md5: 66b0c66ef211afd89af1d39c76e878bd
+      size: 31499644
+    - path: data/curated/movie_genres.parquet
+      hash: md5
+      md5: cd38b34aeef0fe3508dfdac709fad27a
+      size: 963477
+    - path: data/curated/movies.parquet
+      hash: md5
+      md5: ee42748b7996677359ec0ab4f1d84bd6
+      size: 11481801
+    - path: data/eval/interactions.parquet
+      hash: md5
+      md5: 7821602f77e4376bf3b0a709c8ba61cd
+      size: 779836
+    - path: data/features/item_vectors.npz
+      hash: md5
+      md5: 6adb5941596af367ecd52dcfb3d3cca7
+      size: 4869489
+    - path: data/features/manifest.json
+      hash: md5
+      md5: 01ac5809e6b8a991e9d0a09f97fe9d5e
+      size: 1165
+    params:
+      params.yaml:
+        deck:
+          seed: 0
+          batch_size: 20
+          profile:
+            version: p2
+            max_k: 8
+            likes_per_interest: 3
+            w_watchlist: 0.5
+            w_superstar: 2.0
+            w_meh: 0.1
+            w_dislike: 1.0
+            dislike_radius: 0.6
+            nfm_weight: 0.5
+            nfm_radius: 0.45
+            max_neg_anchors: 100
+          history:
+            w_pop: 1.0
+            w_sim: 1.0
+            w_coll: 0.0
+            w_people: 0.05
+            w_era: 0.05
+            w_neg: 0.5
+            boost_from_dislikes: false
+            max_anchors: 100
+            max_per_collection: 2
+          discovery:
+            alpha: 0.5
+            radius_penalty: 1.0
+            w_pop: 0.3
+          niche:
+            enabled: false
+            prior_strength: 10
+            prior_u: 0.1
+            beta: 1.0
+            min_scale: 0.5
+          explore:
+            min_pop_pct: 0.3
+          mix:
+            start:
+            - 0.7
+            - 0.2
+            - 0.1
+            adaptive: true
+            window: 50
+            min_history: 0.3
+            max_history: 0.8
+            yield_ref: 0.5
+            mmr_lambda: 0.8
+            pool_factor: 3
+            max_per_collection: 2
+        deck_tune:
+          jobs: 4
+          history:
+            w_sim:
+            - 0.0
+            - 0.15
+            - 0.3
+            - 0.6
+            - 1.0
+            w_coll:
+            - 0.0
+            - 0.15
+            - 0.3
+            - 0.6
+            w_people:
+            - 0.0
+            - 0.1
+            - 0.2
+            - 0.4
+            w_era:
+            - 0.0
+            - 0.05
+            - 0.1
+            - 0.2
+            min_coverage_ratio: 3.0
+          discovery:
+            w_pop:
+            - 0.0
+            - 0.05
+            - 0.1
+            - 0.2
+            - 0.4
+            alpha:
+            - 0.25
+            - 0.5
+            - 1.0
+            min_coverage: 0.05
+          niche:
+            beta:
+            - 0.25
+            - 0.5
+            - 0.75
+            - 1.0
+          ratings:
+            w_superstar:
+            - 1.0
+            - 1.5
+            - 2.0
+            - 3.0
+            w_meh:
+            - 0.0
+            - 0.1
+            - 0.25
+          superstar_threshold: 5.0
           compare:
             low_w_pop: 0.02
           extra_round: true
@@ -1096,5 +1124,5 @@ stages:
     outs:
     - path: data/eval/deck_metrics.json
       hash: md5
-      md5: 71c5a855079bbf0cfedf48d89d0624de
-      size: 128623
+      md5: b664f3c2940f5b306d65321c73237e22
+      size: 128900

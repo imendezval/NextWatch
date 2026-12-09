@@ -67,7 +67,7 @@ from apps.recsys.deck.mixer import build_deck_policy
 from apps.recsys.deck.niche import NicheParams
 from apps.recsys.deck.profile import ProfileParams
 from apps.recsys.items import ItemIndex
-from apps.recsys.policy import Action, Policy, UserState
+from apps.recsys.policy import LIKE_ACTIONS, Action, Policy, UserState
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +136,9 @@ class TuneParams:
     beta: tuple[float, ...]
     low_w_pop: float
     extra_round: bool
+    superstar_threshold: float | None
+    w_superstar: tuple[float, ...]
+    w_meh: tuple[float, ...]
 
     @classmethod
     def from_cfg(cls, cfg: Mapping[str, Any]) -> TuneParams:
@@ -151,6 +154,12 @@ class TuneParams:
         low = float(cfg["compare"]["low_w_pop"])
         if low < 0:
             raise ValueError("deck_tune.compare.low_w_pop must be >= 0")
+        star = cfg.get("superstar_threshold")
+        if star is not None and (
+            isinstance(star, bool) or not isinstance(star, int | float) or star <= 0
+        ):
+            raise ValueError("deck_tune.superstar_threshold must be null or > 0")
+        ratings = cfg["ratings"]
         return cls(
             jobs=jobs,
             history={c: _grid(hist, c, "deck_tune.history") for c in HISTORY_COORDS},
@@ -161,6 +170,9 @@ class TuneParams:
             beta=beta,
             low_w_pop=low,
             extra_round=bool(cfg.get("extra_round", False)),
+            superstar_threshold=None if star is None else float(star),
+            w_superstar=_grid(ratings, "w_superstar", "deck_tune.ratings"),
+            w_meh=_grid(ratings, "w_meh", "deck_tune.ratings"),
         )
 
 
@@ -209,8 +221,13 @@ def build_context(
 ) -> DeckContext:
     """Load the catalog, vectors, metadata and users, and split the users."""
     cfg = yaml.safe_load(params_path.read_text(encoding="utf-8"))
-    params = EvalParams.from_cfg(cfg["eval"])
     tune_params = TuneParams.from_cfg(cfg["deck_tune"])
+    # The deck eval labels a pre-cutoff rating >= the threshold as Superstar;
+    # the `evaluate` stage never sets it.
+    params = replace(
+        EvalParams.from_cfg(cfg["eval"]),
+        superstar_threshold=tune_params.superstar_threshold,
+    )
     if jobs is not None and jobs < 1:
         raise ValueError("--jobs must be >= 1")
     items = ItemIndex.from_paths(
@@ -789,9 +806,15 @@ def _cohort_mean(entry: Mapping[str, Any], cohort: str, key: str) -> float:
     return _mean({key: _cohort_stat(entry, cohort, key)}, key)
 
 
-def tune_niche(ctx: DeckContext, chosen_discovery: Mapping[str, Any]) -> dict[str, Any]:
-    """Beta grid on top of the tuned discovery weights (ranking mode, cohorts)."""
-    deck_cfg = _disc_cfg(ctx, chosen_discovery)
+def tune_niche(
+    ctx: DeckContext,
+    chosen_discovery: Mapping[str, Any],
+    profile: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Beta grid on top of the tuned discovery weights (ranking mode, cohorts).
+
+    `profile`: extra `deck.profile` values (the chosen rating weights)."""
+    deck_cfg = _with(_disc_cfg(ctx, chosen_discovery), profile=profile or {})
 
     def ranking(name: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
         policy = build_policy(name, ctx, cfg)
@@ -846,6 +869,121 @@ def _niche_row(beta: float | None, entry: Mapping[str, Any]) -> dict[str, Any]:
         "recall_at_k": _mean(entry["ranking"], "recall_at_k"),
         "tail_recall_at_k": _mean(entry["ranking"], "tail_recall_at_k"),
         "coverage_ranking": _num(entry.get("coverage_ranking")),
+    }
+
+
+RATINGS_PRIOR = "owner prior"
+RATINGS_BEFORE = "as before"
+BEFORE = {"w_superstar": 1.0, "w_meh": 0.0}
+
+
+def choose_ratings(
+    scores: Sequence[Score],
+    cis: Sequence[tuple[float, float]],
+    prior: int,
+    tol: float,
+) -> int:
+    """Index of the chosen rating weights: `prior` unless another config
+    beats it beyond noise.
+
+    A challenger counts only if it is feasible (coverage floor) and its CI low
+    is above the prior's CI high on the objective. Among challengers the best
+    wins (`pick_best`: ties within `tol` go to the higher tiebreak, then the
+    earlier index). cis: (ci_low, ci_high) of the objective per config.
+    """
+    top = cis[prior][1]
+    gated = [
+        Score(s.objective, s.feasible and lo > top, s.tiebreak)
+        for s, (lo, _) in zip(scores, cis, strict=True)
+    ]
+    pick = pick_best(gated, tol)
+    return prior if pick is None else pick
+
+
+def ratings_configs(
+    tp: TuneParams, prior: Mapping[str, float]
+) -> list[dict[str, float]]:
+    """The grid (w_superstar outer, w_meh inner), plus the owner prior and
+    "as before" (1, 0) when the grid lacks them."""
+    configs = [
+        {"w_superstar": a, "w_meh": b} for a, b in product(tp.w_superstar, tp.w_meh)
+    ]
+    for extra in (dict(prior), dict(BEFORE)):
+        if extra not in configs:
+            configs.append(extra)
+    return configs
+
+
+def tune_ratings(
+    ctx: DeckContext, chosen_discovery: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Grid over the Superstar and Meh profile weights on top of the tuned
+    discovery weights (ranking mode, tune half; the profile only feeds
+    discovery). Same objective and coverage floor as `tune_discovery`; the
+    owner prior in params.yaml stays unless a config beats it beyond noise."""
+    tp = ctx.tune_params
+    profile = ctx.deck_cfg["profile"]
+    prior = {
+        "w_superstar": float(profile["w_superstar"]),
+        "w_meh": float(profile["w_meh"]),
+    }
+    base = _disc_cfg(ctx, chosen_discovery)
+
+    def evaluate(cfg: Mapping[str, Any]) -> dict[str, Any]:
+        policy = build_policy("discovery", ctx, _with(base, profile=cfg))
+        out: dict[str, Any] = run(ctx, {"discovery": policy}, ctx.tune, ("ranking",))[
+            "discovery"
+        ]
+        return out
+
+    def to_score(entry: dict[str, Any]) -> Score:
+        m = key_metrics(entry)
+        cov = m["coverage_ranking"]
+        return Score(
+            m["recall_at_k"],
+            not math.isnan(cov) and cov >= tp.min_coverage,
+            m["tail_recall_at_k"],
+        )
+
+    search = Searcher("ratings", evaluate, to_score)
+    search.stage = "grid"
+    configs = ratings_configs(tp, prior)
+    scores = [search(c) for c in configs]
+    entries = [search.entry(c) for c in configs]
+    stats = [e["ranking"]["recall_at_k"] for e in entries]
+    cis = [(_num(st.get("ci_low")), _num(st.get("ci_high"))) for st in stats]
+    i_prior = configs.index(prior)
+    pick = choose_ratings(scores, cis, i_prior, DISCOVERY_TOL)
+    rows = []
+    for i, (c, e) in enumerate(zip(configs, entries, strict=True)):
+        m = key_metrics(e)
+        role = ""
+        if i == i_prior:
+            role = RATINGS_PRIOR
+        elif c == BEFORE:
+            role = RATINGS_BEFORE
+        rows.append(
+            {
+                **c,
+                "role": role,
+                "recall_at_k": dict(stats[i]),
+                "hit_rate_at_k": m["hit_rate_at_k"],
+                "tail_recall_at_k": m["tail_recall_at_k"],
+                "coverage_ranking": m["coverage_ranking"],
+                "feasible": scores[i].feasible,
+                "beats_prior": i != i_prior
+                and scores[i].feasible
+                and cis[i][0] > cis[i_prior][1],
+            }
+        )
+    return {
+        "prior": prior,
+        "min_coverage": tp.min_coverage,
+        "superstar_threshold": tp.superstar_threshold,
+        "chosen": configs[pick],
+        "chosen_is_prior": pick == i_prior,
+        "rows": rows,
+        "n_configs": len(configs),
     }
 
 
@@ -986,6 +1124,64 @@ def niche_tuning_table(res: Mapping[str, Any], k: int) -> str:
     return _md(head, rows)
 
 
+def ratings_tuning_table(res: Mapping[str, Any], k: int) -> str:
+    rows = []
+    for r in res["rows"]:
+        rows.append(
+            [
+                _f(r["w_superstar"], 2),
+                _f(r["w_meh"], 2),
+                r["role"],
+                _stat(r["recall_at_k"], 4),
+                _f(r["hit_rate_at_k"], 3),
+                _f(r["tail_recall_at_k"], 4),
+                _f(r["coverage_ranking"], 3),
+                _yn(r["feasible"]),
+                "reference" if r["role"] == RATINGS_PRIOR else _yn(r["beats_prior"]),
+                "chosen" if _is_chosen(r, res["chosen"]) else "",
+            ]
+        )
+    head = [
+        "w_superstar",
+        "w_meh",
+        "",
+        f"recall@{k} [95% CI]",
+        f"hit_rate@{k}",
+        f"tail_recall@{k}",
+        "coverage (ranking)",
+        "feasible",
+        "beats prior",
+        "",
+    ]
+    return _md(head, rows)
+
+
+def ratings_block(result: Mapping[str, Any], k: int) -> str:
+    """Body of the TUNING:E007 block."""
+    note = tuning_note(result["meta"])
+    r = result["ratings"]
+    star = r["superstar_threshold"]
+    labels = (
+        f"a pre-cutoff MovieLens rating >= {star:g} is labelled Superstar"
+        if star is not None
+        else "no Superstar labels (deck_tune.superstar_threshold is null)"
+    )
+    kept = "kept" if r["chosen_is_prior"] else "replaced"
+    return (
+        f"Discovery source on the tuned discovery weights "
+        f"({_fmt_cfg(result['discovery']['chosen'])}), ranking mode; {labels}; "
+        f"Meh = ratings of 3 to 3.5 stars (already seen_neutral). Objective: ranking "
+        f"recall@{k}. The owner prior ({_fmt_cfg(r['prior'])}) is kept unless another "
+        f"config is feasible (coverage (ranking) >= {r['min_coverage']:g}) and its "
+        f"recall@{k} CI low is above the prior's CI high; among such configs the best "
+        f"wins (ties within {DISCOVERY_TOL:g} go to the higher tail_recall@{k}, then "
+        f"the earlier row).\n\n"
+        + ratings_tuning_table(r, k)
+        + f"\n\nChosen: {_fmt_cfg(r['chosen'])} (owner prior {kept}; "
+        f"{r['n_configs']} configs tried).\n\n" + note
+    )
+
+
 def tuning_blocks(result: Mapping[str, Any], k: int) -> dict[str, str]:
     """Body of the TUNING:E004 and TUNING:E005 blocks."""
     note = tuning_note(result["meta"])
@@ -1055,6 +1251,11 @@ def yaml_snippet(result: Mapping[str, Any]) -> str:
         },
         "niche": {"beta": n["chosen_beta"]},
     }
+    if "ratings" in result:
+        c = result["ratings"]["chosen"]
+        deck["profile"].update(
+            w_superstar=float(c["w_superstar"]), w_meh=float(c["w_meh"])
+        )
     text = yaml.safe_dump({"deck": deck}, sort_keys=False)
     if n["chosen_beta"] is None:
         text += "# niche: no feasible beta; keep deck.niche.enabled: false\n"
@@ -1110,6 +1311,9 @@ def common_meta(
             "beta": list(ctx.tune_params.beta),
             "low_w_pop": ctx.tune_params.low_w_pop,
             "extra_round": ctx.tune_params.extra_round,
+            "superstar_threshold": ctx.tune_params.superstar_threshold,
+            "w_superstar": list(ctx.tune_params.w_superstar),
+            "w_meh": list(ctx.tune_params.w_meh),
         },
         "git_commit": git_commit(),
     }
@@ -1133,13 +1337,15 @@ def tune(ctx: DeckContext, out: Path, docs_dir: Path) -> dict[str, Any]:
     baselines = run(ctx, base_policies, users, MODES)
     history, _ = tune_history(ctx, baselines)
     discovery, _ = tune_discovery(ctx)
-    niche = tune_niche(ctx, discovery["chosen"])
+    ratings = tune_ratings(ctx, discovery["chosen"])
+    niche = tune_niche(ctx, discovery["chosen"], ratings["chosen"])
     meta = common_meta(ctx, "tune", users)
     result: dict[str, Any] = {
         "meta": meta,
         "baselines": baselines,
         "history": history,
         "discovery": discovery,
+        "ratings": ratings,
         "niche": niche,
     }
     result["yaml"] = yaml_snippet(result)
@@ -1149,6 +1355,9 @@ def tune(ctx: DeckContext, out: Path, docs_dir: Path) -> dict[str, Any]:
     blocks = tuning_blocks(clean, ctx.params.k)
     write_blocks(docs_dir, "E004_history.md", {"TUNING:E004": blocks["TUNING:E004"]})
     write_blocks(docs_dir, "E005_discovery.md", {"TUNING:E005": blocks["TUNING:E005"]})
+    write_blocks(
+        docs_dir, "E007_ratings.md", {"TUNING:E007": ratings_block(clean, ctx.params.k)}
+    )
     logger.info("wrote %s in %.1fs", out, meta["run_seconds"])
     return result
 
@@ -1569,7 +1778,7 @@ def example_decks(ctx: DeckContext) -> str:
             r = int(ctx.items.rows([card.movie_id])[0])
             title = str(labels["title"].iat[r]).replace("|", "\\|")
             rows.append([str(pos), title, str(labels["year"].iat[r]), card.source])
-        n_like = sum(a is Action.LIKE for _, a in user.feedback)
+        n_like = sum(a in LIKE_ACTIONS for _, a in user.feedback)
         n_dis = sum(a is Action.DISLIKE for _, a in user.feedback)
         parts.append(
             f"**({user.key}) {user.description[:1].upper()}{user.description[1:]}** "

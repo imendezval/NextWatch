@@ -11,6 +11,7 @@ Each `E00x_*.md` file is one experiment record, written to the template in `docs
 | `E004_history.md` | Does the history scoring rule surface more seen films than popularity, with at least 3x the coverage? | popularity, knn-tfidf, history |
 | `E005_discovery.md` | Does multi-interest discovery match kNN TF-IDF on recall and hit rate with coverage of at least 5%, and does the niche-aware weight help niche users? | popularity, knn-tfidf, history, discovery-lowpop, discovery, discovery-niche |
 | `E006_mixer.md` | Is the fixed or the adaptive mix better, and does the full deck meet the M5.4 bar (history yield >= 0.9 x popularity's, watchlist yield above knn-tfidf's, coverage >= 5%)? | popularity, knn-tfidf, history, discovery, explore, deck-fixed, deck-v1 |
+| `E007_ratings.md` | Do other Superstar and Meh profile weights beat the owner priors (w_superstar 2.0, w_meh 0.1) beyond noise? | discovery (tuning only) |
 
 The tables in these records sit between `<!-- METRICS:E00x -->` and `<!-- /METRICS:E00x -->` markers. They say `pending M2.R` until the real run below replaces them. Do not edit the numbers by hand: they are written by `apps/eval/evaluate.py`, and text outside the markers is left alone.
 

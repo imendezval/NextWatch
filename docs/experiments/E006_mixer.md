@@ -26,11 +26,11 @@
 | check | value [CI] | target | result | CIs overlap? |
 |---|---|---|---|---|
 | M5.4: deck-v1 session history_yield vs 0.9 x popularity | 15.5 [13.9, 17.1] | >= 14.2 [12.7, 15.7] | pass | yes |
-| M5.4: deck-v1 session watchlist_yield vs knn-tfidf | 2.8 [2.6, 3.1] | > 2.2 [1.9, 2.4] | pass | no |
+| M5.4: deck-v1 session watchlist_yield vs knn-tfidf | 2.8 [2.5, 3.0] | > 2.2 [1.9, 2.4] | pass | no |
 | M5.4: deck-v1 session coverage | 0.272 | >= 0.05 | pass | n/a (no CI) |
-| M5.4: deck-fixed session history_yield vs 0.9 x popularity | 15.9 [14.3, 17.5] | >= 14.2 [12.7, 15.7] | pass | yes |
+| M5.4: deck-fixed session history_yield vs 0.9 x popularity | 16.0 [14.3, 17.5] | >= 14.2 [12.7, 15.7] | pass | yes |
 | M5.4: deck-fixed session watchlist_yield vs knn-tfidf | 2.8 [2.6, 3.1] | > 2.2 [1.9, 2.4] | pass | no |
-| M5.4: deck-fixed session coverage | 0.260 | >= 0.05 | pass | n/a (no CI) |
+| M5.4: deck-fixed session coverage | 0.259 | >= 0.05 | pass | n/a (no CI) |
 
 A check passes on the point estimate. Where the two CIs overlap the record must not claim a clear win. The 0.9 x check compares against popularity's mean and CI bounds, each scaled by 0.9.
 
@@ -42,11 +42,11 @@ Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session roun
 <!-- VERDICT:E006 -->
 Chosen `deck.mix.adaptive: true` (params.yaml currently has `deck.mix.adaptive: true`).
 
-Both pass 3 of 3 checks; session watchlist_yield 2.82 (deck-v1) vs 2.84 (deck-fixed); CIs overlap; kept adaptive.
+Both pass 3 of 3 checks; session watchlist_yield 2.78 (deck-v1) vs 2.82 (deck-fixed); CIs overlap; kept adaptive.
 
 | variant | M5.4 checks passed | session watchlist_yield |
 |---|---|---|
-| deck-v1 | 3 of 3 | 2.8 [2.6, 3.1] |
+| deck-v1 | 3 of 3 | 2.8 [2.5, 3.0] |
 | deck-fixed | 3 of 3 | 2.8 [2.6, 3.1] |
 
 Rule: more M5.4 checks passed wins; on equal passes the higher session watchlist_yield wins unless the CIs overlap, then adaptive is kept.
@@ -64,21 +64,21 @@ Side by side with the baselines and the single sources, then the per-source brea
 | popularity | 15.8 [14.1, 17.5] | 2.7 [2.4, 2.9] | 0.0 [0.0, 0.0] | 0.059 [0.050, 0.070] | 0.564 [0.505, 0.617] | 0.000 [0.000, 0.000] | 0.977 [0.976, 0.978] | 0.025 | 0.006 |
 | knn-tfidf | 10.9 [9.6, 12.1] | 2.2 [1.9, 2.4] | 0.3 [0.3, 0.4] | 0.042 [0.034, 0.050] | 0.505 [0.449, 0.558] | 0.008 [0.004, 0.013] | 0.803 [0.795, 0.811] | 0.227 | 0.054 |
 | history | 17.1 [15.4, 18.8] | 2.9 [2.6, 3.2] | 0.0 [0.0, 0.0] | 0.070 [0.060, 0.081] | 0.607 [0.554, 0.663] | 0.002 [0.000, 0.005] | 0.951 [0.950, 0.953] | 0.091 | 0.042 |
-| discovery | 13.6 [12.2, 15.1] | 2.8 [2.5, 3.1] | 0.1 [0.1, 0.2] | 0.067 [0.056, 0.079] | 0.597 [0.541, 0.650] | 0.002 [0.000, 0.005] | 0.914 [0.911, 0.917] | 0.158 | 0.053 |
+| discovery | 13.9 [12.4, 15.4] | 2.8 [2.6, 3.1] | 0.1 [0.1, 0.2] | 0.065 [0.054, 0.076] | 0.578 [0.521, 0.634] | 0.003 [0.000, 0.006] | 0.914 [0.911, 0.917] | 0.155 | 0.052 |
 | explore | 1.3 [1.0, 1.6] | 0.3 [0.2, 0.4] | 0.1 [0.1, 0.2] | 0.002 [0.000, 0.004] | 0.036 [0.017, 0.056] | 0.001 [0.000, 0.002] | 0.556 [0.553, 0.558] | 0.409 | 0.179 |
-| deck-fixed | 15.9 [14.3, 17.5] | 2.8 [2.6, 3.1] | 0.0 [0.0, 0.1] | 0.068 [0.058, 0.079] | 0.604 [0.554, 0.660] | 0.002 [0.000, 0.005] | 0.907 [0.905, 0.909] | 0.260 | 0.072 |
-| deck-v1 | 15.5 [13.9, 17.1] | 2.8 [2.6, 3.1] | 0.1 [0.0, 0.1] | 0.068 [0.058, 0.079] | 0.614 [0.564, 0.667] | 0.002 [0.000, 0.005] | 0.898 [0.896, 0.901] | 0.272 | 0.072 |
+| deck-fixed | 16.0 [14.3, 17.5] | 2.8 [2.6, 3.1] | 0.0 [0.0, 0.1] | 0.065 [0.056, 0.075] | 0.597 [0.548, 0.653] | 0.003 [0.001, 0.007] | 0.907 [0.905, 0.908] | 0.259 | 0.072 |
+| deck-v1 | 15.5 [13.9, 17.1] | 2.8 [2.5, 3.0] | 0.1 [0.0, 0.1] | 0.066 [0.056, 0.076] | 0.611 [0.561, 0.663] | 0.002 [0.000, 0.005] | 0.898 [0.896, 0.900] | 0.272 | 0.071 |
 
 Per-source breakdown (session; averaged over the users that saw the source):
 
 | policy | source | share of cards | history_yield | watchlist_yield |
 |---|---|---|---|---|
-| deck-v1 | discovery | 0.38 [0.37, 0.39] | 11.8 [10.3, 13.3] | 2.9 [2.6, 3.4] |
-| deck-v1 | explore | 0.10 [0.10, 0.10] | 1.1 [0.7, 1.4] | 0.2 [0.1, 0.3] |
-| deck-v1 | history | 0.52 [0.51, 0.53] | 20.2 [18.4, 22.0] | 3.4 [3.1, 3.6] |
-| deck-fixed | discovery | 0.20 [0.20, 0.20] | 12.7 [11.2, 14.2] | 3.4 [2.9, 3.8] |
-| deck-fixed | explore | 0.10 [0.10, 0.10] | 1.2 [0.8, 1.5] | 0.2 [0.1, 0.4] |
-| deck-fixed | history | 0.70 [0.70, 0.70] | 19.0 [17.1, 20.8] | 3.1 [2.8, 3.3] |
+| deck-v1 | discovery | 0.38 [0.37, 0.39] | 12.1 [10.6, 13.7] | 2.8 [2.5, 3.2] |
+| deck-v1 | explore | 0.10 [0.10, 0.10] | 0.8 [0.6, 1.1] | 0.2 [0.1, 0.4] |
+| deck-v1 | history | 0.52 [0.51, 0.53] | 20.1 [18.3, 22.0] | 3.3 [3.1, 3.6] |
+| deck-fixed | discovery | 0.20 [0.20, 0.20] | 12.9 [11.5, 14.4] | 3.1 [2.7, 3.5] |
+| deck-fixed | explore | 0.10 [0.10, 0.10] | 1.1 [0.7, 1.4] | 0.2 [0.1, 0.3] |
+| deck-fixed | history | 0.70 [0.70, 0.70] | 18.9 [17.0, 20.8] | 3.1 [2.8, 3.4] |
 
 | policy | cohort | n_users | watchlist_yield | tail_watchlist_yield | recall@20 | tail_recall@20 | pop_pct (ranking) |
 |---|---|---|---|---|---|---|---|
@@ -88,15 +88,15 @@ Per-source breakdown (session; averaged over the users that saw the source):
 | knn-tfidf | mainstream | 98 | 1.7 [1.5, 2.0] | 0.2 [0.1, 0.2] | 0.052 [0.037, 0.069] | 0.005 [0.000, 0.014] | 0.879 [0.871, 0.886] |
 | knn-tfidf | middle | 107 | 2.3 [1.9, 2.7] | 0.4 [0.3, 0.5] | 0.037 [0.023, 0.053] | 0.005 [0.001, 0.011] | 0.848 [0.838, 0.857] |
 | knn-tfidf | niche | 98 | 2.4 [2.0, 2.9] | 0.5 [0.3, 0.6] | 0.038 [0.027, 0.050] | 0.013 [0.005, 0.024] | 0.801 [0.785, 0.817] |
-| discovery | mainstream | 98 | 2.3 [1.9, 2.6] | 0.0 [0.0, 0.1] | 0.090 [0.067, 0.114] | 0.004 [0.000, 0.011] | 0.945 [0.942, 0.949] |
-| discovery | middle | 107 | 2.9 [2.5, 3.4] | 0.2 [0.1, 0.2] | 0.063 [0.046, 0.086] | 0.001 [0.000, 0.003] | 0.933 [0.929, 0.936] |
-| discovery | niche | 98 | 3.1 [2.6, 3.8] | 0.1 [0.1, 0.2] | 0.048 [0.036, 0.062] | 0.002 [0.000, 0.006] | 0.925 [0.921, 0.928] |
-| deck-fixed | mainstream | 98 | 2.5 [2.1, 2.8] | 0.0 [0.0, 0.0] | 0.086 [0.064, 0.109] | 0.000 [0.000, 0.000] | 0.919 [0.915, 0.923] |
-| deck-fixed | middle | 107 | 2.9 [2.5, 3.3] | 0.0 [0.0, 0.1] | 0.066 [0.050, 0.084] | 0.003 [0.000, 0.009] | 0.906 [0.903, 0.910] |
-| deck-fixed | niche | 98 | 3.2 [2.7, 3.7] | 0.1 [0.0, 0.1] | 0.053 [0.039, 0.069] | 0.003 [0.000, 0.006] | 0.905 [0.901, 0.909] |
-| deck-v1 | mainstream | 98 | 2.5 [2.1, 2.8] | 0.0 [0.0, 0.1] | 0.086 [0.063, 0.109] | 0.000 [0.000, 0.000] | 0.919 [0.915, 0.923] |
-| deck-v1 | middle | 107 | 2.9 [2.5, 3.3] | 0.1 [0.0, 0.1] | 0.065 [0.050, 0.083] | 0.003 [0.000, 0.009] | 0.907 [0.904, 0.911] |
-| deck-v1 | niche | 98 | 3.1 [2.6, 3.6] | 0.1 [0.1, 0.1] | 0.054 [0.039, 0.069] | 0.003 [0.000, 0.006] | 0.906 [0.903, 0.910] |
+| discovery | mainstream | 98 | 2.3 [2.0, 2.6] | 0.1 [0.0, 0.1] | 0.088 [0.065, 0.109] | 0.004 [0.000, 0.011] | 0.943 [0.939, 0.947] |
+| discovery | middle | 107 | 2.9 [2.5, 3.4] | 0.1 [0.1, 0.2] | 0.057 [0.041, 0.077] | 0.004 [0.000, 0.011] | 0.933 [0.930, 0.936] |
+| discovery | niche | 98 | 3.2 [2.6, 3.8] | 0.2 [0.1, 0.2] | 0.052 [0.037, 0.067] | 0.001 [0.000, 0.003] | 0.926 [0.922, 0.930] |
+| deck-fixed | mainstream | 98 | 2.5 [2.1, 2.8] | 0.0 [0.0, 0.0] | 0.084 [0.063, 0.106] | 0.004 [0.000, 0.011] | 0.919 [0.915, 0.922] |
+| deck-fixed | middle | 107 | 2.9 [2.5, 3.4] | 0.0 [0.0, 0.1] | 0.061 [0.046, 0.078] | 0.003 [0.000, 0.009] | 0.907 [0.903, 0.911] |
+| deck-fixed | niche | 98 | 3.0 [2.6, 3.5] | 0.1 [0.0, 0.1] | 0.052 [0.038, 0.067] | 0.003 [0.000, 0.006] | 0.905 [0.901, 0.909] |
+| deck-v1 | mainstream | 98 | 2.4 [2.1, 2.8] | 0.0 [0.0, 0.1] | 0.084 [0.062, 0.105] | 0.000 [0.000, 0.000] | 0.919 [0.915, 0.923] |
+| deck-v1 | middle | 107 | 2.9 [2.5, 3.3] | 0.1 [0.0, 0.1] | 0.062 [0.047, 0.079] | 0.003 [0.000, 0.009] | 0.907 [0.904, 0.911] |
+| deck-v1 | niche | 98 | 3.0 [2.5, 3.5] | 0.1 [0.0, 0.1] | 0.052 [0.038, 0.067] | 0.003 [0.000, 0.006] | 0.906 [0.902, 0.910] |
 
 Report half only: n = 303 users of 605 sampled, ml-latest-small, 10 session rounds, seed 42, derived from MovieLens (research use only); weights tuned on MovieLens (research licence). popularity = today's TMDB popularity, which favours films still famous now.
 <!-- /METRICS:E006 -->

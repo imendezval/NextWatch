@@ -181,6 +181,10 @@ deck_tune:                  # Phase 5 tuning grids (tune half only). Tuned on Mo
     min_coverage: 0.05      # coverage (ranking) floor
   niche:                    # beta grid for the niche-aware variant, on top of the tuned discovery weights
     beta: [0.25, 0.5, 0.75, 1.0]
+  ratings:                  # Superstar / Meh profile weights (E007); ranking mode, discovery source, on top of the tuned discovery weights
+    w_superstar: [1.0, 1.5, 2.0, 3.0]
+    w_meh: [0.0, 0.1, 0.25]
+  superstar_threshold: 5.0  # MovieLens 5 stars stands in for the app's Superstar (research licence); null = no Superstar labels
   compare:
     low_w_pop: 0.02         # "discovery with a fixed low w_pop" in the side-by-side table
   extra_round: true         # one extra, wider round per source after the first (owner request)
