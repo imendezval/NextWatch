@@ -587,7 +587,7 @@ Next step:
 | M5.2 History source (scoring rule) | ☑ (E004) | [#8](https://github.com/imendezval/NextWatch/pull/8) |
 | M5.3 Discovery source | ☑ (E005; niche variant M5.3b not adopted, Phase 8 todo) | [#8](https://github.com/imendezval/NextWatch/pull/8) |
 | M5.4 Deck mixer | ☑ (E006; adaptive kept) | [#8](https://github.com/imendezval/NextWatch/pull/8) |
-| M5.5 Meh and Superstar ratings | ☑ (E007; prior kept) | PR link TBD |
+| M5.5 Meh and Superstar ratings | ☑ (E007; prior kept) | [#9](https://github.com/imendezval/NextWatch/pull/9) |
 | M6.1 Change sync | ☐ | |
 | M6.2 Weekly scheduled job | ☐ | |
 | M7.1 Auth and isolation | ☐ | |
