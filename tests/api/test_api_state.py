@@ -53,8 +53,16 @@ def summary(s: ItemState) -> tuple[str, str, bool, int, str, str]:
 
 
 def test_constants() -> None:
-    assert len(ACTIONS) == 9
-    assert RERATE_ACTIONS == {"like", "dislike", "watchlist", "not_for_me"}
+    assert len(ACTIONS) == 13
+    assert {"meh", "superstar", "watched_meh", "watched_superstar"} <= ACTIONS
+    assert RERATE_ACTIONS == {
+        "like",
+        "dislike",
+        "watchlist",
+        "not_for_me",
+        "meh",
+        "superstar",
+    }
 
 
 def test_no_events_empty() -> None:
@@ -163,8 +171,10 @@ def test_rerate_to_each_action() -> None:
         "dislike": ("yes", "dislike", False),
         "watchlist": ("no", "none", True),
         "not_for_me": ("no", "not_for_me", False),
+        "meh": ("yes", "meh", False),
+        "superstar": ("yes", "like", False),
     }
-    for first in ("like", "dislike", "watchlist", "not_for_me"):
+    for first in ("like", "dislike", "watchlist", "not_for_me", "meh", "superstar"):
         for new in RERATE_ACTIONS:
             s = one([ev("e1", 1, first), ev("r1", 2, new, "e1")])
             assert (s.seen, s.preference, s.on_watchlist) == expected[new]
@@ -277,3 +287,64 @@ def test_property_global_equals_per_pair() -> None:
             sub = [e for e in events if (e.user_id, e.movie_id) == pair]
             per_pair.update(derive_states(sub))
         assert combined == per_pair
+
+
+# --- meh and superstar ------------------------------------------------------------------------
+
+
+def test_meh_and_superstar_replay() -> None:
+    meh = one([ev("e1", 1, "meh")])
+    assert summary(meh) == ("yes", "meh", False, 0, "meh", "e1")
+    assert not meh.superstar
+    star = one([ev("e1", 1, "superstar")])
+    assert summary(star) == ("yes", "like", False, 0, "superstar", "e1")
+    assert star.superstar
+    assert is_resolved(meh) and is_resolved(star)
+
+
+def test_watched_meh_and_watched_superstar_resolve_the_watchlist() -> None:
+    s = one([ev("w", 1, "watchlist"), ev("e2", 2, "watched_meh")])
+    assert summary(s) == ("yes", "meh", False, 0, "watched_meh", "e2")
+    assert not s.superstar
+    s = one([ev("w", 1, "watchlist"), ev("e2", 2, "watched_superstar")])
+    assert summary(s) == ("yes", "like", False, 0, "watched_superstar", "e2")
+    assert s.superstar
+
+
+def test_superstar_flag_is_cleared_by_every_other_rating() -> None:
+    for action in ("like", "watched_like", "dislike", "watched_dislike", "meh"):
+        s = one([ev("e1", 1, "superstar"), ev("e2", 2, action)])
+        assert not s.superstar, action
+    for action in ("watchlist", "not_for_me"):
+        s = one([ev("e1", 1, "superstar"), ev("e2", 2, action)])
+        assert not s.superstar and s.preference != "like", action
+    # skip and watchlist_remove leave the flag alone
+    for action in ("skip", "watchlist_remove"):
+        s = one([ev("e1", 1, "superstar"), ev("e2", 2, action)])
+        assert s.superstar and s.preference == "like", action
+
+
+def test_like_rerate_removes_the_star_and_undo_restores_it() -> None:
+    star = ev("e1", 1, "superstar")
+    rerate = ev("e2", 2, "like", supersedes="e1")
+    s = one([star, rerate])
+    assert (s.preference, s.superstar, s.action) == ("like", False, "like")
+    # Undoing the re-rate brings the superstar back.
+    s = one([star, rerate, ev("u", 3, "undo", "e2")])
+    assert (s.preference, s.superstar, s.action) == ("like", True, "superstar")
+    # Re-rating a like up to superstar, and a superstar down to meh.
+    s = one([ev("e1", 1, "like"), ev("e2", 2, "superstar", supersedes="e1")])
+    assert (s.preference, s.superstar) == ("like", True)
+    s = one([star, ev("e2", 2, "meh", supersedes="e1")])
+    assert (s.preference, s.superstar) == ("meh", False)
+
+
+def test_undo_of_new_ratings() -> None:
+    for action in ("meh", "superstar"):
+        assert derive_states([ev("e1", 1, action), ev("u1", 2, "undo", "e1")]) == {}
+    for action in ("watched_meh", "watched_superstar"):
+        s = one(
+            [ev("w", 1, "watchlist"), ev("e2", 2, action), ev("u", 3, "undo", "e2")]
+        )
+        assert summary(s) == ("no", "none", True, 0, "watchlist", "w"), action
+        assert not s.superstar

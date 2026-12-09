@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     Dialect,
     ForeignKey,
@@ -109,6 +110,7 @@ class UserItemState(Base):
     seen: Mapped[str] = mapped_column(String)
     preference: Mapped[str] = mapped_column(String)
     on_watchlist: Mapped[bool]
+    superstar: Mapped[bool] = mapped_column(Boolean, default=False)
     skip_count: Mapped[int]
     last_skip_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     last_shown_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
