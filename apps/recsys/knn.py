@@ -14,19 +14,20 @@ import scipy.sparse as sp  # type: ignore[import-untyped]
 from apps.features.io import ItemVectors, normalized_rows
 from apps.recsys.baselines import PopularityPolicy
 from apps.recsys.items import ItemIndex
-from apps.recsys.policy import Action, Card, UserState
+from apps.recsys.policy import LIKE_ACTIONS, Action, Card, UserState
 
 
 @dataclass(frozen=True)
 class KnnWeights:
     """Profile weight per action. Only positive signals count: dislike,
-    not_for_me, skip and seen_neutral are ignored (positive centroid only)."""
+    not_for_me, skip and seen_neutral are ignored (positive centroid only).
+    superstar counts as a like."""
 
     like: float = 1.0
     watchlist: float = 0.5
 
     def of(self, action: Action) -> float:
-        if action == Action.LIKE:
+        if action in LIKE_ACTIONS:
             return self.like
         if action == Action.WATCHLIST:
             return self.watchlist

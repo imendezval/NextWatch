@@ -11,7 +11,7 @@ Four gestures:
 - **Up**: haven't seen it, want to see it (adds it to the watchlist).
 - **Down**: haven't seen it, not for me.
 
-Plus two buttons: **Skip** (not sure; the film may come back later) and **Undo**.
+Plus buttons: **Meh** (seen it, so-so), **Superstar** (☆ on the card: a like plus a star), **Skip** (bottom right; not sure, the film may come back later) and **Undo**.
 
 **Status:** Phase 0 (data foundation). See [docs/ROADMAP.md](docs/ROADMAP.md) for the build plan and [docs/DECISIONS.md](docs/DECISIONS.md) for the decision log.
 
@@ -55,7 +55,9 @@ The Phase 4 swipe app runs locally for one person. Data stays in a local SQLite 
    | ← | Didn't like, seen it |
    | ↑ or heart | Want to see, haven't seen it |
    | ↓ | Not for me, haven't seen it |
-   | Skip button or `S` | Not sure; may come back after 30 days, at most twice |
+   | Meh button or `M` | Seen it, so-so (a mild pull toward similar films) |
+   | ☆ on the card or `F` | Superstar: liked it and starred it |
+   | Skip button (bottom right) or `S` | Not sure; may come back after 30 days, at most twice |
    | Undo or Backspace | Undo the last swipe |
 
 5. Tests: `pixi run test` (unit and API) and `pixi run test-ui` (Playwright smoke test). On your own machine, run `pixi run playwright install chromium` once first, or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a Chromium binary.

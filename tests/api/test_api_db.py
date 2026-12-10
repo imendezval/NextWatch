@@ -8,7 +8,7 @@ import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -210,6 +210,7 @@ def _rows(session: Session) -> dict[tuple[int, int], tuple[object, ...]]:
             r.seen,
             r.preference,
             r.on_watchlist,
+            r.superstar,
             r.skip_count,
             r.last_skip_at,
             r.last_shown_at,
@@ -251,6 +252,7 @@ def test_rebuild_matches_derive_states_and_is_idempotent(session: Session) -> No
             st.seen,
             st.preference,
             st.on_watchlist,
+            st.superstar,
             st.skip_count,
             st.last_skip_at,
             st.last_shown_at,
@@ -258,8 +260,8 @@ def test_rebuild_matches_derive_states_and_is_idempotent(session: Session) -> No
             st.event_id,
             st.updated_at,
         )
-    assert first[(1, 10)][3] == 1
-    assert first[(1, 10)][5] == T0 + timedelta(days=2)  # last_shown_at = max impression
+    assert first[(1, 10)][4] == 1
+    assert first[(1, 10)][6] == T0 + timedelta(days=2)  # last_shown_at = max impression
 
     assert rebuild_user_item_state(session) == 3
     session.commit()
@@ -277,3 +279,91 @@ def test_rebuild_single_user_only_touches_that_user(session: Session) -> None:
     session.commit()
     assert set(_rows(session)) == {(2, 10)}
     assert _rows(session)[(2, 10)] == before[(2, 10)]
+
+
+def _insert_0001_rows(url: str) -> None:
+    """Rows as a real 0001 database holds them (no superstar column yet)."""
+    engine = make_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO users (user_id, display_name, name_key, created_at)"
+                    " VALUES (1, 'Alice', 'alice', '2026-01-01 12:00:00')"
+                )
+            )
+            for movie_id, pref, seen in ((10, "like", "yes"), (11, "none", "no")):
+                conn.execute(
+                    text(
+                        "INSERT INTO user_item_state (user_id, movie_id, seen, preference,"
+                        " on_watchlist, skip_count, action, event_id, updated_at)"
+                        " VALUES (1, :m, :seen, :pref, :wl, 0, :act, :eid,"
+                        " '2026-01-02 12:00:00')"
+                    ),
+                    {
+                        "m": movie_id,
+                        "seen": seen,
+                        "pref": pref,
+                        "wl": movie_id == 11,
+                        "act": "like" if movie_id == 10 else "watchlist",
+                        "eid": f"e{movie_id}",
+                    },
+                )
+    finally:
+        engine.dispose()
+
+
+def test_0002_adds_superstar_and_keeps_existing_rows(db_url: str) -> None:
+    Path(db_url.removeprefix("sqlite:///")).parent.mkdir(parents=True)
+    cfg = alembic_config(db_url)
+    command.upgrade(cfg, "0001")
+    assert "superstar" not in {
+        c["name"] for c in inspect(make_engine(db_url)).get_columns("user_item_state")
+    }
+    _insert_0001_rows(db_url)
+
+    upgrade_db(db_url)  # to head
+    engine = make_engine(db_url)
+    try:
+        column = next(
+            c
+            for c in inspect(engine).get_columns("user_item_state")
+            if c["name"] == "superstar"
+        )
+        assert column["nullable"] is False
+        with make_session_factory(engine)() as s:
+            rows = {r.movie_id: r for r in s.scalars(select(UserItemState))}
+            assert set(rows) == {10, 11}
+            assert [rows[m].superstar for m in (10, 11)] == [False, False]
+            assert (rows[10].preference, rows[10].action) == ("like", "like")
+            assert rows[11].on_watchlist is True
+            # New writes work and persist the flag.
+            rows[10].superstar = True
+            s.commit()
+            s.expire_all()
+            assert s.get(UserItemState, (1, 10)).superstar is True  # type: ignore[union-attr]
+        # And the schema still matches the models after the batch table rebuild.
+        with engine.connect() as conn:
+            ctx = MigrationContext.configure(conn, opts={"compare_type": True})
+            assert compare_metadata(ctx, Base.metadata) == []
+    finally:
+        engine.dispose()
+
+
+def test_0002_downgrade_drops_superstar_and_keeps_rows(db_url: str) -> None:
+    Path(db_url.removeprefix("sqlite:///")).parent.mkdir(parents=True)
+    cfg = alembic_config(db_url)
+    command.upgrade(cfg, "0001")
+    _insert_0001_rows(db_url)
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "0001")
+    engine = make_engine(db_url)
+    try:
+        cols = {c["name"] for c in inspect(engine).get_columns("user_item_state")}
+        assert "superstar" not in cols
+        with engine.connect() as conn:
+            n = conn.execute(text("SELECT count(*) FROM user_item_state")).scalar()
+        assert n == 2
+    finally:
+        engine.dispose()
+    command.upgrade(cfg, "head")  # and back up again

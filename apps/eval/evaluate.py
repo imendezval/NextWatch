@@ -112,6 +112,7 @@ class EvalParams:
     tail_pct: float = 0.5
     split_frac: float = 0.5
     deck_rounds: int = 10
+    superstar_threshold: float | None = None  # set by the deck eval only
     variant: str = "ml-latest-small"
     policies: tuple[str, ...] = POLICY_NAMES
 
@@ -143,6 +144,7 @@ class EvalParams:
             like_threshold=self.like_threshold,
             dislike_threshold=self.dislike_threshold,
             cutoff_quantile=self.cutoff_quantile,
+            superstar_threshold=self.superstar_threshold,
         )
 
 

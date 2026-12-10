@@ -277,6 +277,7 @@ class Row:
     action: str
     preference: str = "none"
     on_watchlist: bool = False
+    superstar: bool = False
     skip_count: int = 0
     last_skip_at: datetime | None = None
     updated_at: datetime = T0
@@ -308,6 +309,9 @@ def test_mapping_of_current_state_to_actions() -> None:
             8: Row("watched_dislike", preference="dislike"),
             # watchlisted first, then removed after a rating elsewhere: preference wins
             9: Row("like", preference="like", on_watchlist=False),
+            # a star is a like with the superstar flag; Meh is seen-but-neutral
+            10: Row("superstar", preference="like", superstar=True),
+            11: Row("meh", preference="meh"),
         }
     )
     assert dict(state.feedback) == {
@@ -320,8 +324,10 @@ def test_mapping_of_current_state_to_actions() -> None:
         7: Action.LIKE,
         8: Action.DISLIKE,
         9: Action.LIKE,
+        10: Action.SUPERSTAR,
+        11: Action.SEEN_NEUTRAL,
     }
-    assert len(state.feedback) == 9  # one entry per row
+    assert len(state.feedback) == 11  # one entry per row
     assert state.seed == 9 and state.user_id == 1
 
 

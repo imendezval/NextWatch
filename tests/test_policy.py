@@ -1,13 +1,27 @@
 import numpy as np
 
-from apps.recsys.policy import LABEL_ACTIONS, SEEN_ACTIONS, Action, Card, UserState
+from apps.recsys.policy import (
+    LABEL_ACTIONS,
+    LIKE_ACTIONS,
+    SEEN_ACTIONS,
+    Action,
+    Card,
+    UserState,
+)
 
 
 def test_action_values_and_sets() -> None:
     assert Action.NOT_FOR_ME == "not_for_me"
     assert Action.SEEN_NEUTRAL == "seen_neutral"
-    assert SEEN_ACTIONS == {Action.LIKE, Action.DISLIKE, Action.SEEN_NEUTRAL}
-    assert LABEL_ACTIONS == {Action.LIKE, Action.DISLIKE}
+    assert Action.SUPERSTAR == "superstar"
+    assert SEEN_ACTIONS == {
+        Action.LIKE,
+        Action.SUPERSTAR,
+        Action.DISLIKE,
+        Action.SEEN_NEUTRAL,
+    }
+    assert LABEL_ACTIONS == {Action.LIKE, Action.SUPERSTAR, Action.DISLIKE}
+    assert LIKE_ACTIONS == {Action.LIKE, Action.SUPERSTAR}
 
 
 def test_card_defaults() -> None:

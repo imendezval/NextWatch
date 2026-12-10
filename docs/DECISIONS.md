@@ -56,7 +56,13 @@ Source: Owner decision recorded with M0.1, 28 Nov 2026 (implemented in M0.2, roa
 ### D11 Gestures: the 2×2 contract
 Status: CONFIRMED (29 Nov 2026)
 Right = seen and liked. Left = seen and didn't like. Up = haven't seen, want to see (watchlist). Down = haven't seen, not for me (`not_for_me`, a weaker negative than dislike). Skip and Undo are buttons. There is no separate "less like this" button. Supersedes D7 and answers Q2.
+Amended by D27 (9 Dec 2026): adds Meh and Superstar.
 Source: Owner, 29 Nov 2026 (Cornpop prototype; built in Phase 4, PR #3)
+
+### D27 Meh and Superstar ratings (amends D11)
+Status: CONFIRMED (9 Dec 2026)
+Swipes are unchanged (D11). Meh ("Seen · Meh") is a button that marks a film seen with a neutral rating: it maps to `seen_neutral`, a mild pull toward similar films and never a push down. Superstar is a tap on the card's ☆ (top right) that counts as a right swipe (seen and liked) plus a star flag (`user_item_state.superstar`). Skip moves to the bottom right, and Skip and Undo stay buttons. The taste-profile weights are `deck.profile.w_superstar: 2.0` and `w_meh: 0.1`, the owner's priors, kept by E007.
+Source: Owner, 9 Dec 2026 (mockup in project thread); built in M5.5
 
 ## PROPOSED
 
@@ -145,5 +151,5 @@ Source: Run C, Phase 5 (PR #8)
 
 ### D26 Niche-aware popularity weight stays off
 Status: PROPOSED (2 Dec 2026)
-M5.3b is built (`deck.niche`) but off. On the report half it kept every bar, but the niche-cohort tail-recall gain (0.002 to 0.004) was within noise (E005). Retest on personal data in Phase 8, next to M8.1.
+M5.3b is built (`deck.niche`) but off. On the report half it kept every bar, but the niche-cohort tail-recall gain (0.002 to 0.004) was within noise (E005). Retest on personal data in Phase 8, next to M8.1. E007 rerun (9 Dec 2026): the niche tail-recall gain fell to 0.001 vs 0.001, which supports keeping it off.
 Source: Run C, Phase 5 (PR #8)

@@ -31,7 +31,15 @@ SUPERSEDES_MOVIE_MISMATCH = "supersedes_movie_mismatch"
 NOT_ON_WATCHLIST = "not_on_watchlist"
 SUPERSEDES_NOT_ALLOWED = "supersedes_not_allowed"
 
-NEEDS_WATCHLIST = frozenset({"watched_like", "watched_dislike", "watchlist_remove"})
+NEEDS_WATCHLIST = frozenset(
+    {
+        "watched_like",
+        "watched_dislike",
+        "watched_meh",
+        "watched_superstar",
+        "watchlist_remove",
+    }
+)
 
 
 @dataclass
@@ -81,6 +89,7 @@ def refresh_state(
     row.seen = state.seen
     row.preference = state.preference
     row.on_watchlist = state.on_watchlist
+    row.superstar = state.superstar
     row.skip_count = state.skip_count
     row.last_skip_at = state.last_skip_at
     row.last_shown_at = state.last_shown_at

@@ -48,6 +48,8 @@ const ICON = {
   heart: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg>',
   undo: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   check: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  star: '<svg class="i star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg>',
+  meh: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M9 15h6"/></svg>',
 };
 
 /* ---------- gesture contract (section 1) ---------- */
@@ -56,9 +58,12 @@ const META = {
   dislike: { stamp: 'NOPE', color: 'var(--bad)', head: "Didn't like", sub: 'seen it', off: 'translate(-140%,0) rotate(-18deg)', ic: '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor"/>' },
   watchlist: { stamp: 'WANT TO SEE', color: 'var(--want)', head: 'Want to see', sub: "haven't seen it", off: 'translate(0,-130%)', ic: '<path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor"/>' },
   not_for_me: { stamp: 'NOT FOR ME', color: 'var(--pass)', head: 'Not for me', sub: "haven't seen it", off: 'translate(0,130%)', ic: '<path d="M12 5v14M6 13l6 6 6-6" stroke="currentColor"/>' },
+  meh: { stamp: 'MEH', color: 'var(--pass)', head: 'Meh', sub: 'seen it, so-so', off: 'scale(.8) translate(0,8%)' },
+  superstar: { stamp: 'SUPERSTAR', color: 'var(--star)', head: 'Superstar', sub: 'loved it', off: 'translate(140%,0) rotate(18deg)' },
   skip: { stamp: 'SKIP', color: 'var(--pass)', head: 'Skip', sub: '', off: 'scale(.9)' },
 };
 const FOUR = ['like', 'dislike', 'watchlist', 'not_for_me'];
+const RERATE = [...FOUR, 'meh', 'superstar'];                          // actions that may supersede an earlier rating
 const ACT_ORDER = ['dislike', 'not_for_me', 'watchlist', 'like'];       // left to right, as in the prototype
 const fullLabel = a => `${META[a].head} · ${META[a].sub}`;
 const dirOf = (dx, dy, t) => Math.hypot(dx, dy) < t ? null : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'like' : 'dislike') : (dy < 0 ? 'watchlist' : 'not_for_me');
@@ -122,7 +127,8 @@ function cardHTML(c) {
   return `<div class="card" tabindex="0" data-testid="card" data-movie-id="${c.movie_id}" aria-label="${esc(c.title)}${c.year ? ', ' + c.year : ''}. Double-tap or press space for details.">
     <div class="stamp" aria-hidden="true"></div><div class="inner">
     <div class="face front">${frontHTML(c, true)}</div>
-    <div class="face back" inert>${backHTML(c)}</div></div></div>`;
+    <div class="face back" inert>${backHTML(c)}</div></div>
+    <button class="starbtn" data-act="superstar" data-testid="act-superstar" aria-label="Superstar: loved it">${ICON.star}</button></div>`;
 }
 
 /* ---------- toast, screens, unsynced pill ---------- */
@@ -145,14 +151,14 @@ const topBtns = {
   undo: `<button class="ib" data-undo data-testid="undo" aria-label="Undo last swipe">${ICON.undo}</button>`,
   heart: `<button class="ib hrt" data-heart data-testid="heart" aria-label="Want to see: save to watchlist">${ICON.heart}</button>`,
 };
-const LEGEND = `<div class="hint"><span><b style="color:var(--good)">→</b> Liked · <span class="nw">seen it</span></span><span><b style="color:var(--bad)">←</b> Didn't like · <span class="nw">seen it</span></span><span><b style="color:var(--want)">↑</b> Want to see · <span class="nw">haven't seen it</span></span><span><b style="color:var(--pass)">↓</b> Not for me · <span class="nw">haven't seen it</span></span><span class="dt">Double-tap a poster for details</span></div>`;
+const LEGEND = `<div class="hint"><span><b style="color:var(--good)">→</b> Liked · <span class="nw">seen it</span></span><span><b style="color:var(--bad)">←</b> Didn't like · <span class="nw">seen it</span></span><span><b style="color:var(--want)">↑</b> Want to see · <span class="nw">haven't seen it</span></span><span><b style="color:var(--pass)">↓</b> Not for me · <span class="nw">haven't seen it</span></span><span><b style="color:var(--star)">${ICON.star}</b> Superstar · <span class="nw">loved it</span></span><span><b style="color:var(--pass)">${ICON.meh}</b> Meh · <span class="nw">seen it, so-so</span></span><span class="dt">Double-tap a poster for details</span></div>`;
 
 function makeDeck(host, cfg) {
   host.innerHTML = `<div class="stage"></div>${cfg.legend ? LEGEND : ''}
     <div class="acts">${ACT_ORDER.map(a => `<button class="act ${a}" data-act="${a}" data-testid="act-${a}" aria-label="${esc(fullLabel(a))}"><i><svg viewBox="0 0 24 24" aria-hidden="true">${META[a].ic}</svg></i><span><b>${esc(META[a].head)}</b> · <span class="nw">${esc(META[a].sub)}</span></span></button>`).join('')}</div>
-    <button class="skipbtn" data-act="skip" data-testid="act-skip" aria-label="Skip (S)">Skip</button>`;
+    <div class="subacts"><span></span><button class="mehbtn" data-act="meh" data-testid="act-meh" aria-label="Seen · Meh: seen it, so-so">${ICON.meh}Seen · Meh</button><button class="skipbtn" data-act="skip" data-testid="act-skip" aria-label="Skip (S)">Skip »</button></div>`;
   const stage = host.querySelector('.stage');
-  const ctl = host.querySelectorAll('.acts, .skipbtn');
+  const ctl = host.querySelectorAll('.acts, .subacts');
   let cur = null, busy = false;
   const D = { cards: [], loading: false };
 
@@ -265,7 +271,7 @@ function wireTop(scope, d) {
   refreshTop(scope, d);
 }
 
-/* keyboard: arrows swipe, S skip, H heart, Space/Enter flip, Backspace/Z undo */
+/* keyboard: arrows swipe, S skip, M meh, F superstar, H heart, Space/Enter flip, Backspace/Z undo */
 document.addEventListener('keydown', e => {
   if ($('#sheet').classList.contains('on')) { if (e.key === 'Escape') sheet.close(); return; }
   if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -275,6 +281,8 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (swipe) { e.preventDefault(); active.commit(swipe); }
   else if (k === 's') active.commit('skip');
+  else if (k === 'm') active.commit('meh');
+  else if (k === 'f') active.commit('superstar');
   else if (k === 'h') active.heart();
   else if (e.key === ' ' || e.key === 'Enter') { if (t && t.tagName === 'BUTTON') return; e.preventDefault(); active.flip(); }
   else if (k === 'z' || e.key === 'Backspace') { e.preventDefault(); active.undo(); }
@@ -304,7 +312,7 @@ $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-sclose]
 function helpSheet() {
   sheet.open(el => {
     el.innerHTML = shead('How swiping works') + `<div class="sbody">${$('#dia').outerHTML.replace('id="dia"', '')}${$('#tips').outerHTML.replace('id="tips"', '')}
-      <p class="small" style="margin-top:16px">Swiping never picks a film for you. It just tells ${esc(APP_NAME)} what you think, so the next suggestion is better. On a keyboard: arrow keys to swipe, S to skip, space to flip, H to save, Z to undo.</p></div>`;
+      <p class="small" style="margin-top:16px">Swiping never picks a film for you. It just tells ${esc(APP_NAME)} what you think, so the next suggestion is better. On a keyboard: arrow keys to swipe, S to skip, M for meh, F for superstar, space to flip, H to save, Z to undo.</p></div>`;
   });
 }
 
@@ -312,28 +320,35 @@ function helpSheet() {
 function applyAction(st, action, event_id) {
   const base = { ...st, action, event_id, updated_at: nowISO() };
   switch (action) {
-    case 'like': case 'watched_like': return { ...base, seen: 'yes', preference: 'like', on_watchlist: false };
-    case 'dislike': case 'watched_dislike': return { ...base, seen: 'yes', preference: 'dislike', on_watchlist: false };
-    case 'watchlist': return { ...base, seen: 'no', preference: 'none', on_watchlist: true };
-    case 'not_for_me': return { ...base, seen: 'no', preference: 'not_for_me', on_watchlist: false };
+    case 'like': case 'watched_like': return { ...base, seen: 'yes', preference: 'like', on_watchlist: false, superstar: false };
+    case 'superstar': case 'watched_superstar': return { ...base, seen: 'yes', preference: 'like', on_watchlist: false, superstar: true };
+    case 'meh': case 'watched_meh': return { ...base, seen: 'yes', preference: 'meh', on_watchlist: false, superstar: false };
+    case 'dislike': case 'watched_dislike': return { ...base, seen: 'yes', preference: 'dislike', on_watchlist: false, superstar: false };
+    case 'watchlist': return { ...base, seen: 'no', preference: 'none', on_watchlist: true, superstar: false };
+    case 'not_for_me': return { ...base, seen: 'no', preference: 'not_for_me', on_watchlist: false, superstar: false };
     case 'watchlist_remove': return { ...base, on_watchlist: false };
     default: return base;
   }
 }
-const inKind = (kind, st) => kind === 'liked' ? st.preference === 'like' : kind === 'disliked' ? st.preference === 'dislike' : !!st.on_watchlist;
+const inKind = (kind, st) => kind === 'liked' ? st.preference === 'like' : kind === 'superstar' ? st.preference === 'like' && !!st.superstar
+  : kind === 'meh' ? st.preference === 'meh' : kind === 'disliked' ? st.preference === 'dislike' : !!st.on_watchlist;
 
 /* ---------- movie sheet (from the Watchlist tab) ---------- */
 function movieSheet(item) {
   sheet.open(el => {
     const st = item.state, inW = !!st.on_watchlist;
-    const pressed = st.preference === 'like' ? 'like' : st.preference === 'dislike' ? 'dislike' : st.preference === 'not_for_me' ? 'not_for_me' : null;
-    const btn = (a, label, sub, p) => `<button data-a="${a}" data-testid="sheet-${a}" ${p !== undefined ? `aria-pressed="${p}"` : ''} aria-label="${esc(label + (sub ? ' · ' + sub : ''))}">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const pressed = st.preference === 'like' ? (st.superstar ? 'superstar' : 'like') : st.preference === 'dislike' ? 'dislike' : st.preference === 'meh' ? 'meh' : st.preference === 'not_for_me' ? 'not_for_me' : null;
+    const btn = (a, label, sub, p, ic = '') => `<button data-a="${a}" data-testid="sheet-${a}" ${p !== undefined ? `aria-pressed="${p}"` : ''} aria-label="${esc(label + (sub ? ' · ' + sub : ''))}">${ic}${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const SEEN = [['dislike', "Didn't like"], ['meh', 'Meh'], ['like', 'Liked'], ['superstar', 'Loved it']];
+    const WATCHED = [['watched_superstar', 'Loved it'], ['watched_like', 'Liked it'], ['watched_meh', 'Meh'], ['watched_dislike', "Didn't like it"]];
+    const star = a => a.endsWith('superstar') ? ICON.star : '';
     el.innerHTML = shead('') + `<div class="sbody">
       <div class="mhead">${thumbHTML(item)}<div><h3>${esc(item.title)}</h3><div class="gen">${esc([item.year, (item.genres || []).join(', ')].filter(Boolean).join(' · '))}</div>${item.director ? `<div class="gen">Directed by ${esc(item.director)}</div>` : ''}</div></div>
       <div class="stack">
       ${inW
-        ? `<div><div class="label" style="margin-top:0">Watched it?</div><div class="seg rating">${btn('watched_like', 'Liked it', 'seen it')}${btn('watched_dislike', "Didn't like it", 'seen it')}</div></div>`
-        : `<div><div class="label" style="margin-top:0">Your rating</div><div class="seg rating">${FOUR.map(a => btn(a, META[a].head, META[a].sub, pressed === a)).join('')}</div></div>`}
+        ? `<div><div class="label" style="margin-top:0">Watched it?</div><div class="seg rating">${WATCHED.map(([a, l]) => btn(a, l, 'seen it', undefined, star(a))).join('')}</div></div>`
+        : `<div><div class="label" style="margin-top:0">Your rating</div><div class="seg rating four">${SEEN.map(([a, l]) => btn(a, l, 'seen it', pressed === a, star(a))).join('')}</div>
+          <div class="seg rating" style="margin-top:8px">${['watchlist', 'not_for_me'].map(a => btn(a, META[a].head, META[a].sub, pressed === a)).join('')}</div></div>`}
       <p class="syn full">${esc(item.overview || 'No synopsis available.')}</p>
       ${(item.cast || []).length ? `<div class="gen">With ${esc(item.cast.join(', '))}</div>` : ''}
       </div></div>
@@ -345,31 +360,35 @@ function rateFromSheet(item, a, pressed) {
   const st = item.state;
   if (a === pressed && !st.on_watchlist) return;                       // pressing the current rating does nothing
   const ev = { event_id: uuid(), movie_id: item.movie_id, action: a, client_ts: nowISO() };
-  if (FOUR.includes(a) && st.event_id) ev.supersedes_event_id = st.event_id;
+  if (RERATE.includes(a) && st.event_id) ev.supersedes_event_id = st.event_id;
   Sync.enqueue(ev);
   item.state = applyAction(st, a, ev.event_id);
   Lists.afterChange(item);
-  if (a === 'watched_like' || a === 'watched_dislike') { toast('Thanks! Rated and removed from watchlist'); sheet.close(); }
+  if (a.startsWith('watched_')) { toast('Thanks! Rated and removed from watchlist'); sheet.close(); }
   else if (a === 'watchlist_remove') { toast('Removed from watchlist'); sheet.close(); }
   else sheet.redraw();
 }
 
 /* ---------- Watchlist tab ---------- */
 const Lists = {
-  built: false, kind: 'watchlist', q: '', items: [], seq: 0, error: false, timer: null,
-  SEGS: [['watchlist', 'Watchlist'], ['liked', 'Liked'], ['disliked', "Didn't like"]],
+  built: false, kind: 'watchlist', starOnly: false, q: '', items: [], seq: 0, error: false, timer: null,
+  SEGS: [['watchlist', 'Watchlist'], ['liked', 'Liked'], ['meh', 'Meh'], ['disliked', "Didn't like"]],
+  want() { return this.kind === 'liked' && this.starOnly ? 'superstar' : this.kind; },     // the /lists kind to show
   show() {
     const v = $('#v-watch');
     if (!this.built) {
       v.innerHTML = `<div class="scroll"><h1 style="margin-top:14px">Your films</h1>
         <div class="seg" role="group" aria-label="List">${this.SEGS.map(([k, l]) => `<button data-kind="${k}" data-testid="seg-${k}" aria-pressed="${k === this.kind}">${esc(l)}</button>`).join('')}</div>
-        <input class="search" type="search" id="lq" data-testid="search" placeholder="Search by title" aria-label="Search by title" autocomplete="off">
+        <div class="srow"><input class="search" type="search" id="lq" data-testid="search" placeholder="Search by title" aria-label="Search by title" autocomplete="off">
+          <button class="chip" id="lstar" data-testid="star-only" aria-pressed="false" aria-label="Superstars only" hidden>${ICON.star}only</button></div>
         <div id="lres"></div></div>`;
       v.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => {
         this.kind = b.dataset.kind;
         v.querySelectorAll('[data-kind]').forEach(x => x.setAttribute('aria-pressed', x.dataset.kind === this.kind));
+        $('#lstar').hidden = this.kind !== 'liked';
         this.load();
       });
+      $('#lstar').onclick = () => { this.starOnly = !this.starOnly; $('#lstar').setAttribute('aria-pressed', this.starOnly); this.load(); };
       $('#lq').addEventListener('input', e => { clearTimeout(this.timer); this.timer = setTimeout(() => { this.q = e.target.value.trim(); this.load(); }, 250); });
       $('#lres').addEventListener('click', e => {
         const r = e.target.closest('[data-m]');
@@ -381,7 +400,7 @@ const Lists = {
     }
     this.load();
   },
-  reset() { this.built = false; this.items = []; this.q = ''; this.kind = 'watchlist'; $('#v-watch').innerHTML = ''; },
+  reset() { this.built = false; this.items = []; this.q = ''; this.kind = 'watchlist'; this.starOnly = false; $('#v-watch').innerHTML = ''; },
   /* patch server rows with this device's still-queued events so the list matches what the user just did */
   overlay(items) {
     const pend = Sync.pendingEvents();
@@ -392,7 +411,7 @@ const Lists = {
     return items.map(it => {
       const evs = by.get(it.movie_id); if (!evs) return it;
       return { ...it, state: evs.reduce((s, e) => applyAction(s, e.action, e.event_id), it.state) };
-    }).filter(it => inKind(this.kind, it.state));
+    }).filter(it => inKind(this.want(), it.state));
   },
   async load() {
     const n = ++this.seq;
@@ -400,7 +419,7 @@ const Lists = {
     if (!this.items.length) $('#lres').innerHTML = '<p class="stat">Loading…</p>';
     try {
       await withTimeout(Sync.flush(), 3000);
-      const data = await api(`/lists?kind=${this.kind}${this.q ? '&q=' + encodeURIComponent(this.q) : ''}`);
+      const data = await api(`/lists?kind=${this.want()}${this.q ? '&q=' + encodeURIComponent(this.q) : ''}`);
       if (n !== this.seq) return;
       this.items = this.overlay(data.items.map(reg));
     } catch (e) {
@@ -410,7 +429,7 @@ const Lists = {
     this.render();
   },
   afterChange(item) {
-    if (!inKind(this.kind, item.state)) this.items = this.items.filter(i => i !== item);
+    if (!inKind(this.want(), item.state)) this.items = this.items.filter(i => i !== item);
     this.render();
   },
   render() {
@@ -421,12 +440,14 @@ const Lists = {
       const E = {
         watchlist: ['Nothing saved yet', 'Swipe up or tap the heart to keep a film for later.', true],
         liked: ['No liked films yet', 'Swipe right on films you have seen and enjoyed.', false],
+        meh: ['Nothing here yet', "Tap Seen · Meh on films you've seen that were just okay.", false],
+        superstar: ['No superstars yet', 'Tap the star on films you loved.', false],
         disliked: ["Nothing here yet", "Swipe left on films you have seen and didn't enjoy.", false],
-      }[this.kind];
+      }[this.want()];
       el.innerHTML = `<div class="empty" style="margin-top:20px"><div class="eic" style="color:var(--red)">${ICON.heart}</div><h3>${E[0]}</h3><p>${E[1]}</p>${E[2] ? '<button class="btn dark" id="wgo">Find something to watch</button>' : ''}</div>`;
       return;
     }
-    el.innerHTML = `<div class="group">${this.items.map(m => `<button class="film" data-m="${m.movie_id}" data-testid="list-item" data-movie-id="${m.movie_id}">${thumbHTML(m)}<span class="t"><b>${esc(m.title)}</b><small>${esc(m.year ?? '')}</small></span>${ICON.chev}</button>`).join('')}</div>
+    el.innerHTML = `<div class="group">${this.items.map(m => `<button class="film" data-m="${m.movie_id}" data-testid="list-item" data-movie-id="${m.movie_id}">${thumbHTML(m)}<span class="t"><b>${esc(m.title)}${m.state.superstar && m.state.preference === 'like' ? `<span class="sbadge" data-testid="badge-superstar" role="img" aria-label="Superstar">${ICON.star}</span>` : ''}</b><small>${esc(m.year ?? '')}</small></span>${ICON.chev}</button>`).join('')}</div>
       ${this.kind === 'watchlist' ? '<p class="demo">Tap a film to see details, or tell us how it was once you have watched it.</p>' : ''}`;
   },
 };
@@ -506,7 +527,7 @@ function showSettings() {
   $('#signout').onclick = signOut;
   if (u.user_id != null) api('/users/' + u.user_id).then(d => {
     const el = $('#counts'); if (!el) return;
-    el.textContent = `${d.counts.rated} rated · ${d.counts.liked} liked · ${d.counts.watchlist} saved`;
+    el.textContent = `${d.counts.rated} rated · ${d.counts.liked} liked (${d.counts.superstar} ★) · ${d.counts.meh} meh · ${d.counts.watchlist} saved`;
   }).catch(() => {});
 }
 async function signOut() {

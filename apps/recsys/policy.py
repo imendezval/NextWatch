@@ -12,9 +12,12 @@ import numpy as np
 class Action(StrEnum):
     """What a user did with a card.
 
-    SEEN_NEUTRAL is simulator-only: the film was seen and rated between the
-    dislike and like thresholds, so it is known as seen but carries no
-    preference label. The app itself never produces it.
+    SEEN_NEUTRAL: the film was seen but carries no preference label. It is the
+    app's "Meh" button and, in the simulator, a rating between the dislike and
+    like thresholds.
+    SUPERSTAR: seen and loved. It is the app's star and, in the simulator, a
+    rating at/above `superstar_threshold`. A like in every label sense, with a
+    stronger pull in the taste profile.
     """
 
     LIKE = "like"
@@ -23,10 +26,14 @@ class Action(StrEnum):
     NOT_FOR_ME = "not_for_me"
     SKIP = "skip"
     SEEN_NEUTRAL = "seen_neutral"
+    SUPERSTAR = "superstar"
 
 
-SEEN_ACTIONS = frozenset({Action.LIKE, Action.DISLIKE, Action.SEEN_NEUTRAL})
-LABEL_ACTIONS = frozenset({Action.LIKE, Action.DISLIKE})
+SEEN_ACTIONS = frozenset(
+    {Action.LIKE, Action.SUPERSTAR, Action.DISLIKE, Action.SEEN_NEUTRAL}
+)
+LABEL_ACTIONS = frozenset({Action.LIKE, Action.SUPERSTAR, Action.DISLIKE})
+LIKE_ACTIONS = frozenset({Action.LIKE, Action.SUPERSTAR})
 
 
 @dataclass(frozen=True)

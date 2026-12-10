@@ -207,6 +207,8 @@ def get_user(user_id: int, request: Request, session: SessionDep) -> UserDetail:
     counts = Counts(
         liked=count(UserItemState.preference == "like"),
         disliked=count(UserItemState.preference == "dislike"),
+        meh=count(UserItemState.preference == "meh"),
+        superstar=count(UserItemState.superstar.is_(True)),
         watchlist=count(UserItemState.on_watchlist.is_(True)),
         rated=count(UserItemState.action != "skip"),
     )
@@ -366,12 +368,14 @@ def get_lists(
     session: SessionDep,
     catalog: CatalogDep,
     user: UserDep,
-    kind: Literal["liked", "disliked", "watchlist"],
+    kind: Literal["liked", "disliked", "meh", "superstar", "watchlist"],
     q: str = "",
 ) -> ListResponse:
     condition = {
         "liked": UserItemState.preference == "like",
         "disliked": UserItemState.preference == "dislike",
+        "meh": UserItemState.preference == "meh",
+        "superstar": UserItemState.superstar.is_(True),
         "watchlist": UserItemState.on_watchlist.is_(True),
     }[kind]
     rows = session.scalars(
@@ -425,9 +429,8 @@ def watchlist_watched(
     user: UserDep,
     now: NowDep,
 ) -> WatchlistResult:
-    action = "watched_like" if body.liked else "watched_dislike"
     return _watchlist_event(
-        session, user, catalog, now, movie_id, action, body.event_id
+        session, user, catalog, now, movie_id, body.action, body.event_id
     )
 
 

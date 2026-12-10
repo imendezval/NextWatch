@@ -98,13 +98,16 @@ class FeedbackState(DeckState, Protocol):
 
     preference: str
     on_watchlist: bool
+    superstar: bool
     updated_at: datetime
 
 
 def _action(state: FeedbackState) -> Action:
     """The row's current state as a policy action (not the raw last event)."""
     if state.preference == "like":
-        return Action.LIKE
+        return Action.SUPERSTAR if state.superstar else Action.LIKE
+    if state.preference == "meh":
+        return Action.SEEN_NEUTRAL
     if state.preference == "dislike":
         return Action.DISLIKE
     if state.preference == "not_for_me":

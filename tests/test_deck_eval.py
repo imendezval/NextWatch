@@ -43,6 +43,7 @@ TABLES = (
 )
 DOCS = {"E004_history.md": "E004", "E005_discovery.md": "E005"}
 E006_DOC = "E006_mixer.md"
+E007_DOC = "E007_ratings.md"
 E006_BLOCKS = ("BAR:E006", "METRICS:E006", "VERDICT:E006", "EXAMPLES:E006")
 DAY = 86_400
 TS_2006 = 1_136_073_600
@@ -202,17 +203,169 @@ def test_tune_params_validation() -> None:
     p = deck_eval.TuneParams.from_cfg(cfg)
     assert p.jobs == 4 and p.min_coverage == 0.05 and p.extra_round
     assert p.history["w_sim"][0] == 0.0 and p.beta[-1] == 1.0
+    assert p.superstar_threshold == 5.0
+    assert p.w_superstar == (1.0, 1.5, 2.0, 3.0) and p.w_meh == (0.0, 0.1, 0.25)
+    off = deck_eval.TuneParams.from_cfg({**cfg, "superstar_threshold": None})
+    assert off.superstar_threshold is None
     for mutate in (
         lambda c: c.update(jobs=0),
         lambda c: c["history"].update(w_sim=[]),
         lambda c: c["history"].update(w_era=[-0.1]),
         lambda c: c["niche"].update(beta=[1.5]),
         lambda c: c["discovery"].pop("alpha"),
+        lambda c: c["ratings"].update(w_meh=[]),
+        lambda c: c["ratings"].update(w_superstar=[-1.0]),
+        lambda c: c.pop("ratings"),
+        lambda c: c.update(superstar_threshold=0.0),
+        lambda c: c.update(superstar_threshold="5"),
     ):
         bad = json.loads(json.dumps(cfg))
         mutate(bad)
         with pytest.raises((ValueError, KeyError)):
             deck_eval.TuneParams.from_cfg(bad)
+
+
+def _cis(*pairs: tuple[float, float]) -> list[tuple[float, float]]:
+    return list(pairs)
+
+
+def test_choose_ratings_keeps_the_prior_on_a_tie_or_overlapping_cis() -> None:
+    scores = [_s(0.050), _s(0.050), _s(0.052)]
+    cis = _cis((0.040, 0.060), (0.041, 0.059), (0.042, 0.062))  # all overlap
+    assert deck_eval.choose_ratings(scores, cis, 0, 0.0005) == 0
+    assert deck_eval.choose_ratings(scores, cis, 1, 0.0005) == 1
+
+
+def test_choose_ratings_replaces_the_prior_only_when_clearly_beaten() -> None:
+    scores = [_s(0.050), _s(0.070), _s(0.060)]
+    cis = _cis((0.045, 0.055), (0.0551, 0.085), (0.0549, 0.065))
+    # config 1's CI low is above the prior's CI high; config 2's is just below it
+    assert deck_eval.choose_ratings(scores, cis, 0, 0.0005) == 1
+    # the margin is strict: CI low equal to the prior's CI high is not enough
+    cis_eq = _cis((0.045, 0.055), (0.055, 0.085), (0.0549, 0.065))
+    assert deck_eval.choose_ratings(scores, cis_eq, 0, 0.0005) == 0
+
+
+def test_choose_ratings_takes_the_best_of_several_clear_winners() -> None:
+    scores = [_s(0.040), _s(0.060), _s(0.070), _s(0.0702, tb=0.5), _s(0.0702, tb=0.1)]
+    cis = _cis(
+        (0.035, 0.045), (0.050, 0.070), (0.055, 0.085), (0.056, 0.084), (0.056, 0.084)
+    )
+    # 2, 3 and 4 tie within tol of the best; the higher tiebreak (3) wins
+    assert deck_eval.choose_ratings(scores, cis, 0, 0.0005) == 3
+
+
+def test_choose_ratings_respects_the_coverage_floor_and_nan() -> None:
+    scores = [_s(0.040), _s(0.090, ok=False), _s(0.060)]
+    cis = _cis((0.035, 0.045), (0.080, 0.100), (0.050, 0.070))
+    assert deck_eval.choose_ratings(scores, cis, 0, 0.0005) == 2  # 1 is infeasible
+    only_bad = [_s(0.040), _s(0.090, ok=False)]
+    assert deck_eval.choose_ratings(only_bad, cis[:2], 0, 0.0005) == 0
+    nan = float("nan")
+    assert deck_eval.choose_ratings(scores, _cis((nan, nan), *cis[1:]), 0, 0.0005) == 0
+    assert (
+        deck_eval.choose_ratings([_s(nan), _s(0.1)], _cis((0, 0.1), (nan, nan)), 0, 0)
+        == 0
+    )
+
+
+def test_ratings_configs_add_the_prior_and_as_before_once() -> None:
+    cfg = yaml.safe_load((REPO / "params.yaml").read_text())["deck_tune"]
+    tp = deck_eval.TuneParams.from_cfg(cfg)
+    prior = {"w_superstar": 2.0, "w_meh": 0.1}
+    full = deck_eval.ratings_configs(tp, prior)
+    assert len(full) == 4 * 3 and prior in full and deck_eval.BEFORE in full
+    small = replace(tp, w_superstar=(1.5,), w_meh=(0.25,))
+    configs = deck_eval.ratings_configs(small, prior)
+    assert configs == [
+        {"w_superstar": 1.5, "w_meh": 0.25},
+        prior,
+        {"w_superstar": 1.0, "w_meh": 0.0},
+    ]
+
+
+def _rstat(mean: float, lo: float, hi: float) -> dict[str, float]:
+    return {"mean": mean, "ci_low": lo, "ci_high": hi}
+
+
+def _ratings_result(chosen: dict[str, float]) -> dict[str, Any]:
+    def row(a: float, b: float, role: str, st: dict[str, float], beats: bool) -> dict:
+        return {
+            "w_superstar": a,
+            "w_meh": b,
+            "role": role,
+            "recall_at_k": st,
+            "hit_rate_at_k": 0.5,
+            "tail_recall_at_k": 0.01,
+            "coverage_ranking": 0.06,
+            "feasible": True,
+            "beats_prior": beats,
+        }
+
+    rows = [
+        row(1.0, 0.0, "as before", _rstat(0.060, 0.050, 0.070), False),
+        row(2.0, 0.1, "owner prior", _rstat(0.065, 0.055, 0.075), False),
+        row(3.0, 0.25, "", _rstat(0.090, 0.080, 0.100), True),
+    ]
+    meta = {
+        "n_users_tune": 10,
+        "n_users_sampled": 20,
+        "variant": "ml-test",
+        "rounds": 2,
+        "seed": 1,
+    }
+    return {
+        "meta": meta,
+        "discovery": {"chosen": {"w_pop": 0.3, "alpha": 0.5}},
+        "ratings": {
+            "prior": {"w_superstar": 2.0, "w_meh": 0.1},
+            "min_coverage": 0.05,
+            "superstar_threshold": 5.0,
+            "chosen": chosen,
+            "chosen_is_prior": chosen == {"w_superstar": 2.0, "w_meh": 0.1},
+            "rows": rows,
+            "n_configs": 3,
+        },
+    }
+
+
+def test_ratings_table_and_block_render() -> None:
+    res = _ratings_result({"w_superstar": 3.0, "w_meh": 0.25})
+    table = deck_eval.ratings_tuning_table(res["ratings"], 20)
+    lines = table.splitlines()
+    assert len(lines) == 2 + 3
+    assert "recall@20 [95% CI]" in lines[0]
+    assert "as before" in lines[2] and "0.0600 [0.0500, 0.0700]" in lines[2]
+    assert "owner prior" in lines[3] and "reference" in lines[3]
+    assert lines[4].endswith("| chosen |") and "| yes |" in lines[4]
+    assert sum("chosen" in ln for ln in lines) == 1
+
+    block = deck_eval.ratings_block(res, 20)
+    assert "rating >= 5 is labelled Superstar" in block
+    assert (
+        "Chosen: w_superstar = 3, w_meh = 0.25 (owner prior replaced; 3 configs"
+        in block
+    )
+    assert "w_pop = 0.3, alpha = 0.5" in block
+    assert "tuned on MovieLens (research licence)" in block
+    kept = deck_eval.ratings_block(
+        _ratings_result({"w_superstar": 2.0, "w_meh": 0.1}), 20
+    )
+    assert "owner prior kept" in kept
+
+
+def test_yaml_snippet_carries_the_chosen_rating_weights() -> None:
+    res = _ratings_result({"w_superstar": 3.0, "w_meh": 0.25})
+    res["history"] = {"chosen": {c: 0.1 for c in deck_eval.HISTORY_COORDS}}
+    res["discovery"]["chosen"].update(max_k=8, likes_per_interest=3)
+    res["niche"] = {"chosen_beta": None}
+    deck = yaml.safe_load(deck_eval.yaml_snippet(res))["deck"]
+    assert deck["profile"] == {
+        "max_k": 8,
+        "likes_per_interest": 3,
+        "w_superstar": 3.0,
+        "w_meh": 0.25,
+    }
 
 
 # ---- synthetic world -----------------------------------------------------------
@@ -269,6 +422,10 @@ def _make_world(root: Path) -> World:
     for marker in E006_BLOCKS:
         text = replace_block(text, marker, "pending")
     (docs / E006_DOC).write_text(text, encoding="utf-8")
+    text = replace_block(
+        (REPO / "docs" / "experiments" / E007_DOC).read_text(), "TUNING:E007", "pending"
+    )
+    (docs / E007_DOC).write_text(text, encoding="utf-8")
 
     cfg = yaml.safe_load((REPO / "params.yaml").read_text())
     cfg["features"]["weights"] = fparams["weights"]
@@ -292,6 +449,8 @@ def _make_world(root: Path) -> World:
         },
         "discovery": {"w_pop": [0.0, 0.1], "alpha": [0.5, 1.0], "min_coverage": 0.0},
         "niche": {"beta": [0.25, 0.5]},
+        "ratings": {"w_superstar": [1.0, 3.0], "w_meh": [0.0, 0.25]},
+        "superstar_threshold": 5.0,
         "compare": {"low_w_pop": 0.02},
         "extra_round": True,
     }
@@ -312,6 +471,46 @@ def ctx(world: World) -> deck_eval.DeckContext:
     return deck_eval.build_context(
         world.params, world.interactions, world.curated, world.features
     )
+
+
+def test_context_labels_five_star_ratings_as_superstar(
+    world: World, ctx: deck_eval.DeckContext
+) -> None:
+    assert ctx.params.superstar_threshold == 5.0
+    assert ctx.tune_params.superstar_threshold == 5.0
+    labels = {
+        (u.user_id, m): u.label(m) for u in ctx.users for m in u.pre
+    }  # pre-cutoff films
+    fives = [(u.user_id, m) for u in ctx.users for m, r in u.pre.items() if r >= 5.0]
+    assert fives and all(labels[k] is Action.SUPERSTAR for k in fives)
+    # with the threshold off the same ratings are plain likes, and the usable
+    # users do not change (the label alone never drops a user)
+    cfg = yaml.safe_load(world.params.read_text())
+    cfg["deck_tune"]["superstar_threshold"] = None
+    off_params = world.root / "params_off.yaml"
+    off_params.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    off = deck_eval.build_context(
+        off_params, world.interactions, world.curated, world.features
+    )
+    assert off.params.superstar_threshold is None
+    assert [u.user_id for u in off.users] == [u.user_id for u in ctx.users]
+    assert all(off.users[0].label(m) is not Action.SUPERSTAR for m in off.users[0].pre)
+    off_fives = [
+        (u.user_id, m) for u in off.users for m, r in u.pre.items() if r >= 5.0
+    ]
+    assert off_fives == fives
+    assert all(
+        u.label(m) is Action.LIKE
+        for u in off.users
+        for m, r in u.pre.items()
+        if r >= 5.0
+    )
+
+
+def test_the_evaluate_stage_params_never_set_the_threshold() -> None:
+    cfg = yaml.safe_load((REPO / "params.yaml").read_text())
+    ev = deck_eval.EvalParams.from_cfg(cfg["eval"])
+    assert ev.superstar_threshold is None and ev.sim.superstar_threshold is None
 
 
 def _cli(w: World, command: str, out: Path, docs: Path, *extra: str) -> int:
@@ -487,6 +686,29 @@ def test_tune_only_evaluates_tune_users_and_writes_everything(
     assert [r["beta"] for r in niche["rows"]] == [0.25, 0.5]
     assert niche["off"]["beta"] is None
     assert niche["chosen_beta"] in (None, 0.25, 0.5)
+    rat = res["ratings"]
+    assert rat["prior"] == {
+        "w_superstar": float(ctx.deck_cfg["profile"]["w_superstar"]),
+        "w_meh": float(ctx.deck_cfg["profile"]["w_meh"]),
+    }
+    pairs = {(r["w_superstar"], r["w_meh"]) for r in rat["rows"]}
+    assert {(1.0, 0.0), (1.0, 0.25), (3.0, 0.0), (3.0, 0.25), (2.0, 0.1)} == pairs
+    assert sum(r["role"] == "owner prior" for r in rat["rows"]) == 1
+    assert sum(r["role"] == "as before" for r in rat["rows"]) == 1
+    assert (rat["chosen"]["w_superstar"], rat["chosen"]["w_meh"]) in pairs
+    assert rat["chosen_is_prior"] == (rat["chosen"] == rat["prior"])
+    assert rat["superstar_threshold"] == 5.0
+    assert meta["deck_tune"]["w_superstar"] == [1.0, 3.0]
+    assert meta["deck_tune"]["superstar_threshold"] == 5.0
+    assert yaml.safe_load(res["yaml"])["deck"]["profile"]["w_superstar"] == float(
+        rat["chosen"]["w_superstar"]
+    )
+    e007_before = (world.docs / E007_DOC).read_text()
+    e007 = (docs / E007_DOC).read_text()
+    block7 = _block(e007, "TUNING:E007")
+    assert "pending" not in block7 and "| chosen |" in block7
+    assert "tuned on MovieLens (research licence)" in block7
+    assert _strip(e007) == _strip(e007_before)
     assert "deck:" in res["yaml"] and "likes_per_interest" in res["yaml"]
     assert yaml.safe_load(res["yaml"])["deck"]["history"].keys() == set(grids)
 

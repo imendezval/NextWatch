@@ -115,6 +115,7 @@ def rebuild_user_item_state(session: Session, user_id: int | None = None) -> int
             seen=s.seen,
             preference=s.preference,
             on_watchlist=s.on_watchlist,
+            superstar=s.superstar,
             skip_count=s.skip_count,
             last_skip_at=s.last_skip_at,
             last_shown_at=s.last_shown_at,
