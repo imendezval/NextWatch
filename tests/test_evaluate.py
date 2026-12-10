@@ -9,6 +9,7 @@ copies of the experiment records, then runs `movielens.main` followed by
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import zipfile
@@ -22,9 +23,11 @@ import pytest
 import yaml  # type: ignore[import-untyped]
 
 from apps.eval import evaluate, movielens
+from apps.eval.seed_lists import replace_block
 from apps.eval.simulator import SimUser
 from apps.features.build import build, write_outputs
 from apps.features.io import load_item_vectors, normalized_rows
+from apps.recsys.baselines import PopularityPolicy
 from apps.recsys.diversified import load_clusters
 from apps.recsys.items import ItemIndex
 from apps.recsys.policy import Card, Policy, UserState
@@ -155,7 +158,11 @@ def _make_world(root: Path) -> World:
     docs = root / "docs"
     docs.mkdir()
     for name in DOCS:
-        shutil.copy(REPO / "docs" / "experiments" / name, docs / name)
+        # The repo's records hold real results by now; start from the placeholder.
+        text = (REPO / "docs" / "experiments" / name).read_text()
+        (docs / name).write_text(
+            replace_block(text, MARKERS[name], "pending M2.R"), encoding="utf-8"
+        )
 
     cfg = yaml.safe_load((REPO / "params.yaml").read_text())
     cfg["features"]["weights"] = fparams["weights"]
@@ -464,3 +471,234 @@ def test_eligible_set_comes_from_the_users_cutoff() -> None:
     assert not evaluate._has_relevant(user, items)  # film 3 is out only at ts 30
     late = SimUser(user_id=1, cutoff_ts=30, pre={1: 5.0}, post=frozenset({3}))
     assert evaluate._has_relevant(late, items)
+
+
+# ---- Phase 5 harness: split, modes, cohorts, CLI ---------------------------------
+
+
+def _users(n: int, first: int = 1) -> list[SimUser]:
+    return [
+        SimUser(first + i, 100, {1: 5.0, 2: 1.0}, frozenset({3 + i % 5}))
+        for i in range(n)
+    ]
+
+
+def _toy_items() -> ItemIndex:
+    n = 10
+    return ItemIndex(
+        movie_ids=np.arange(1, n + 1, dtype=np.int64),
+        popularity=np.arange(1, n + 1, dtype=np.float64),
+        release_ts=np.zeros(n, dtype=np.int64),
+        genres=np.zeros((n, 1), dtype=bool),
+        genre_ids=np.array([1], dtype=np.int64),
+    )
+
+
+def test_eval_params_validate_new_fields() -> None:
+    p = evaluate.EvalParams.from_cfg({"tail_pct": 0.4, "split_frac": 0.3})
+    assert (p.tail_pct, p.split_frac, p.deck_rounds) == (0.4, 0.3, 10)
+    for bad in (
+        {"tail_pct": 0.0},
+        {"tail_pct": 1.0},
+        {"split_frac": 0.0},
+        {"split_frac": 1.0},
+        {"deck_rounds": 0},
+    ):
+        with pytest.raises(ValueError):
+            evaluate.EvalParams.from_cfg(bad)
+
+
+def test_split_users_disjoint_covering_deterministic_and_order_free() -> None:
+    users = _users(21, first=5)
+    tune, report = evaluate.split_users(users, 0.4, seed=3)
+    assert len(tune) == round(0.4 * 21)
+    ids = [u.user_id for u in tune] + [u.user_id for u in report]
+    assert sorted(ids) == sorted(u.user_id for u in users)
+    assert len(set(ids)) == len(ids)
+    assert [u.user_id for u in tune] == sorted(u.user_id for u in tune)
+    assert [u.user_id for u in report] == sorted(u.user_id for u in report)
+    assert evaluate.split_users(users, 0.4, seed=3) == (tune, report)
+    assert evaluate.split_users(list(reversed(users)), 0.4, seed=3) == (tune, report)
+    other, _ = evaluate.split_users(users, 0.4, seed=4)
+    assert [u.user_id for u in other] != [u.user_id for u in tune]
+    assert evaluate.split_users([], 0.5, seed=0) == ([], [])
+
+
+def test_modes_skip_a_mode_and_coverage_is_nan() -> None:
+    items = _toy_items()
+    policies = {"popularity": PopularityPolicy(items)}
+    users = _users(4)
+    params = evaluate.EvalParams(n_boot=20, n_rounds=2, batch_size=2, k=3)
+    res = evaluate.evaluate_users(
+        policies, users, items, None, params, modes=("ranking",)
+    )["popularity"]
+    assert res.session == [] and res.session_lists == []
+    assert len(res.ranking) == 4 and len(res.ranking_lists) == 4
+    assert "tail_recall_at_k" in res.ranking[0]
+    summary = evaluate.summarize({"popularity": res}, 10, params)["popularity"]
+    assert math.isnan(summary["coverage_session"])
+    assert not math.isnan(summary["coverage_ranking"])
+    assert summary["session"] == {}
+    assert summary["n_users"] == 4
+    with pytest.raises(ValueError):
+        evaluate.evaluate_users(policies, users, items, None, params, modes=("x",))
+
+
+def test_session_mode_carries_tail_and_source_metrics() -> None:
+    items = _toy_items()
+    policies = {"popularity": PopularityPolicy(items)}
+    params = evaluate.EvalParams(n_boot=20, n_rounds=2, batch_size=2, k=3)
+    res = evaluate.evaluate_users(
+        policies, _users(3), items, None, params, modes=("session",)
+    )["popularity"]
+    assert res.ranking == [] and res.ranking_lists == []
+    row = res.session[0]
+    assert "tail_watchlist_yield" in row
+    shares = [v for k, v in row.items() if k.startswith("share:")]
+    assert shares and sum(shares) == pytest.approx(1.0)
+    summary = evaluate.summarize({"popularity": res}, 10, params)["popularity"]
+    assert math.isnan(summary["coverage_ranking"])
+
+
+def test_summarize_cohorts_cover_all_users() -> None:
+    items = _toy_items()
+    policies = {"popularity": PopularityPolicy(items)}
+    users = _users(6)
+    params = evaluate.EvalParams(n_boot=20, n_rounds=2, batch_size=2, k=3)
+    results = evaluate.evaluate_users(policies, users, items, None, params)
+    labels = ["mainstream", "middle", "niche", "niche", "middle", "niche"]
+    summary = evaluate.summarize(results, 10, params, labels)["popularity"]
+    cohorts = summary["cohorts"]
+    assert list(cohorts) == ["mainstream", "middle", "niche"]
+    assert [cohorts[c]["n_users"] for c in cohorts] == [1, 2, 3]
+    assert sum(c["n_users"] for c in cohorts.values()) == summary["n_users"]
+    assert cohorts["niche"]["session"]["history_yield"]["n_users"] == 3
+    assert "cohorts" not in evaluate.summarize(results, 10, params)["popularity"]
+    with pytest.raises(ValueError):
+        evaluate.summarize(results, 10, params, labels[:-1])
+
+
+def _cli(w: World, interactions: Path, out: Path, docs: Path, *extra: str) -> int:
+    return evaluate.main(
+        [
+            "--params", str(w.params),
+            "--interactions", str(interactions),
+            "--curated-dir", str(w.curated),
+            "--features-dir", str(w.features),
+            "--out", str(out),
+            "--docs-dir", str(docs),
+            *extra,
+        ]
+    )  # fmt: skip
+
+
+def test_default_run_has_cohorts_split_and_new_metrics(run1: dict[str, Any]) -> None:
+    meta = run1["meta"]
+    assert meta["split"] == "all"
+    assert meta["rounds"] == 2
+    assert meta["modes"] == ["session", "ranking"]
+    assert meta["n_users_evaluated"] == N_USERS_SAMPLE
+    assert set(meta["cohort_thresholds"]) == {"low", "high"}
+    for name, block in run1["policies"].items():
+        cohorts = block["cohorts"]
+        assert set(cohorts) == {"mainstream", "middle", "niche"}, name
+        assert sum(c["n_users"] for c in cohorts.values()) == N_USERS_SAMPLE
+        assert "tail_watchlist_yield" in block["session"], name
+        assert "tail_recall_at_k" in block["ranking"], name
+        assert any(k.startswith("share:") for k in block["session"]), name
+
+
+def test_split_tune_with_rounds_and_no_docs_leaves_docs_alone(
+    world: World, interactions: Path, run1: dict[str, Any]
+) -> None:
+    docs = world.root / "docs_split"
+    shutil.copytree(world.docs, docs)
+    out = world.root / "metrics_tune.json"
+    args = ("--split", "tune", "--rounds", "2", "--no-docs")
+    assert _cli(world, interactions, out, docs, *args) == 0
+    for name in DOCS:
+        assert (docs / name).read_bytes() == (world.docs / name).read_bytes()
+    tune = json.loads(out.read_text())
+    n_tune = round(0.5 * N_USERS_SAMPLE)
+    assert tune["meta"]["split"] == "tune"
+    assert tune["meta"]["rounds"] == 2
+    assert tune["meta"]["n_users_evaluated"] == n_tune
+    assert tune["meta"]["n_users_sampled"] == N_USERS_SAMPLE
+    # cohort labels come from the whole sample, not from the split
+    assert tune["meta"]["cohort_thresholds"] == run1["meta"]["cohort_thresholds"]
+    for block in tune["policies"].values():
+        assert block["n_users"] == n_tune
+        assert sum(c["n_users"] for c in block["cohorts"].values()) == n_tune
+    report_out = world.root / "metrics_report.json"
+    report_args = ("--split", "report", "--no-docs")
+    assert _cli(world, interactions, report_out, docs, *report_args) == 0
+    report = json.loads(report_out.read_text())
+    assert report["policies"]["random"]["n_users"] == N_USERS_SAMPLE - n_tune
+
+
+def test_overrides_skip_docs_and_restrict_the_run(
+    world: World, interactions: Path
+) -> None:
+    docs = world.root / "docs_override"
+    shutil.copytree(world.docs, docs)
+    out = world.root / "metrics_override.json"
+    args = ("--rounds", "1", "--policies", "popularity,random", "--modes", "session")
+    assert _cli(world, interactions, out, docs, *args) == 0
+    for name in DOCS:
+        assert (docs / name).read_bytes() == (world.docs / name).read_bytes()
+    result = json.loads(out.read_text())
+    assert list(result["policies"]) == ["popularity", "random"]
+    assert result["meta"]["rounds"] == 1
+    assert result["meta"]["modes"] == ["session"]
+    block = result["policies"]["random"]
+    assert block["ranking"] == {}
+    assert block["coverage_ranking"] is None
+    assert block["session"]["history_yield"]["n_users"] == N_USERS_SAMPLE
+    assert _cli(world, interactions, out, docs, "--policies", "nope") != 0
+    assert _cli(world, interactions, out, docs, "--modes", "other") != 0
+    assert _cli(world, interactions, out, docs, "--rounds", "0") != 0
+
+
+def test_default_run_still_writes_docs(world: World, run1: dict[str, Any]) -> None:
+    for name in DOCS:
+        before = (world.docs / name).read_text()
+        after = (world.root / "docs_run1" / name).read_text()
+        assert before != after
+
+
+def test_format_deck_table(run1: dict[str, Any]) -> None:
+    names = ["random", "popularity"]
+    table = evaluate.format_deck_table(run1["policies"], names, 5).splitlines()
+    assert table[0] == (
+        "| policy | history_yield | watchlist_yield | tail_watchlist_yield "
+        "| recall@5 | hit_rate@5 | tail_recall@5 | pop_pct (session) "
+        "| coverage (session) | coverage (ranking) |"
+    )
+    assert len(table) == 2 + len(names)
+    assert table[1].count("---") == 10
+    for line, name in zip(table[2:], names, strict=True):
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        assert cells[0] == name and len(cells) == 10
+        assert re.fullmatch(r"\d+\.\d \[\d+\.\d, \d+\.\d\]", cells[1])
+        assert re.fullmatch(r"\d\.\d{3}|n/a", cells[8])
+    # a policy run without a mode shows n/a instead of failing
+    summary = {"x": {"session": {}, "ranking": {}, "coverage_session": float("nan")}}
+    row = evaluate.format_deck_table(summary, ["x"], 5).splitlines()[2]
+    assert row == "| x | " + " | ".join(["n/a"] * 9) + " |"
+
+
+def test_format_cohort_table(run1: dict[str, Any]) -> None:
+    names = ["random", "knn-tfidf"]
+    table = evaluate.format_cohort_table(run1["policies"], names, 5).splitlines()
+    assert table[0] == (
+        "| policy | cohort | n_users | watchlist_yield | tail_watchlist_yield "
+        "| recall@5 | tail_recall@5 | pop_pct (ranking) |"
+    )
+    assert len(table) == 2 + 3 * len(names)
+    rows = [[c.strip() for c in line.strip("|").split("|")] for line in table[2:]]
+    assert [r[:2] for r in rows] == [
+        [n, c] for n in names for c in ("mainstream", "middle", "niche")
+    ]
+    assert all(len(r) == 8 for r in rows)
+    for name in names:
+        assert sum(int(r[2]) for r in rows if r[0] == name) == N_USERS_SAMPLE

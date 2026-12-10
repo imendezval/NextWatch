@@ -21,10 +21,16 @@ ACTIONS = frozenset(
         "watched_like",
         "watched_dislike",
         "watchlist_remove",
+        "meh",
+        "superstar",
+        "watched_meh",
+        "watched_superstar",
     }
 )
 # Actions the detail sheet may use to change a film's current rating.
-RERATE_ACTIONS = frozenset({"like", "dislike", "watchlist", "not_for_me"})
+RERATE_ACTIONS = frozenset(
+    {"like", "dislike", "watchlist", "not_for_me", "meh", "superstar"}
+)
 
 
 @dataclass(frozen=True)
@@ -51,8 +57,9 @@ class ItemState:
     user_id: int
     movie_id: int
     seen: str  # yes | no | unknown
-    preference: str  # like | dislike | not_for_me | none
+    preference: str  # like | dislike | meh | not_for_me | none
     on_watchlist: bool
+    superstar: bool  # a like with the star flag (preference is "like")
     skip_count: int
     last_skip_at: datetime | None
     last_shown_at: datetime | None
@@ -90,17 +97,22 @@ def _replay(
     seen = "unknown"
     preference = "none"
     on_watchlist = False
+    superstar = False
     skip_count = 0
     last_skip_at: datetime | None = None
     for e in effective:
         if e.action in ("like", "watched_like"):
-            seen, preference, on_watchlist = "yes", "like", False
+            seen, preference, on_watchlist, superstar = "yes", "like", False, False
+        elif e.action in ("superstar", "watched_superstar"):
+            seen, preference, on_watchlist, superstar = "yes", "like", False, True
+        elif e.action in ("meh", "watched_meh"):
+            seen, preference, on_watchlist, superstar = "yes", "meh", False, False
         elif e.action in ("dislike", "watched_dislike"):
-            seen, preference, on_watchlist = "yes", "dislike", False
+            seen, preference, on_watchlist, superstar = "yes", "dislike", False, False
         elif e.action == "watchlist":
-            seen, preference, on_watchlist = "no", "none", True
+            seen, preference, on_watchlist, superstar = "no", "none", True, False
         elif e.action == "not_for_me":
-            seen, preference, on_watchlist = "no", "not_for_me", False
+            seen, preference, on_watchlist, superstar = "no", "not_for_me", False, False
         elif e.action == "skip":
             skip_count += 1
             last_skip_at = e.server_ts
@@ -113,6 +125,7 @@ def _replay(
         seen=seen,
         preference=preference,
         on_watchlist=on_watchlist,
+        superstar=superstar,
         skip_count=skip_count,
         last_skip_at=last_skip_at,
         last_shown_at=last_shown_at,

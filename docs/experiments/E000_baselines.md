@@ -75,12 +75,14 @@ Cell format: `mean [95% CI over users]`. Yields are per 100 cards. `pop_pct` is 
 <!-- METRICS:E000 -->
 | policy | history_yield | label_yield | watchlist_yield | recall@20 | ndcg@20 | ild | pop_pct | coverage |
 |---|---|---|---|---|---|---|---|---|
-| random | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
-| popularity | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
-| genre | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
-| knn-tfidf | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
-| knn-embeddings | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
-| knn-diverse | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
+| random | 1.0 [0.8, 1.1] | 0.7 [0.6, 0.8] | 0.2 [0.2, 0.3] | 0.002 [0.001, 0.003] | 0.002 [0.001, 0.003] | 0.893 [0.893, 0.894] | 0.413 [0.410, 0.417] | 0.742 |
+| popularity | 18.9 [17.5, 20.2] | 14.4 [13.4, 15.4] | 3.0 [2.8, 3.3] | 0.060 [0.053, 0.067] | 0.069 [0.062, 0.076] | 0.822 [0.821, 0.822] | 0.987 [0.987, 0.988] | 0.013 |
+| genre | 8.5 [7.9, 9.2] | 6.4 [6.0, 6.9] | 1.4 [1.3, 1.5] | 0.015 [0.011, 0.019] | 0.021 [0.016, 0.025] | 0.743 [0.741, 0.746] | 0.749 [0.741, 0.758] | 0.272 |
+| knn-tfidf | 14.4 [13.3, 15.5] | 10.6 [9.9, 11.4] | 2.6 [2.4, 2.8] | 0.040 [0.035, 0.046] | 0.050 [0.045, 0.056] | 0.707 [0.705, 0.710] | 0.856 [0.852, 0.861] | 0.150 |
+| knn-embeddings | 14.0 [13.0, 15.1] | 10.4 [9.8, 11.2] | 2.6 [2.4, 2.8] | 0.035 [0.030, 0.041] | 0.046 [0.040, 0.052] | 0.715 [0.712, 0.717] | 0.853 [0.848, 0.857] | 0.149 |
+| knn-diverse | 13.6 [12.7, 14.6] | 10.2 [9.5, 10.8] | 2.6 [2.4, 2.8] | 0.042 [0.037, 0.047] | 0.050 [0.045, 0.056] | 0.718 [0.716, 0.720] | 0.858 [0.854, 0.863] | 0.158 |
+
+n = 605 users, ml-latest-small, seed 42, derived from MovieLens (research use only). Ranking-mode ild/pop_pct and hit rate are in data/eval/metrics.json.
 <!-- /METRICS:E000 -->
 
 Per-cohort notes (by history size, by decade): pending M2.R.

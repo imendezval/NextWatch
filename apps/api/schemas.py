@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 DisplayName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)
@@ -16,6 +22,7 @@ class Health(BaseModel):
     status: str
     catalog_size: int
     catalog_version: str
+    deck_policy: str
 
 
 class UserCreate(BaseModel):
@@ -31,6 +38,8 @@ class UserOut(BaseModel):
 class Counts(BaseModel):
     liked: int
     disliked: int
+    meh: int
+    superstar: int
     watchlist: int
     rated: int
 
@@ -84,6 +93,7 @@ class StateOut(BaseModel):
     seen: str
     preference: str
     on_watchlist: bool
+    superstar: bool
     updated_at: datetime
 
 
@@ -120,8 +130,23 @@ class EventsResponse(BaseModel):
 
 
 class WatchedRequest(BaseModel):
-    liked: bool
+    """Resolve a watchlist film: `rating` (new clients) or legacy `liked`, exactly one."""
+
+    rating: Literal["superstar", "like", "meh", "dislike"] | None = None
+    liked: bool | None = None
     event_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def _exactly_one_rating(self) -> Self:
+        if (self.rating is None) == (self.liked is None):
+            raise ValueError("give exactly one of rating or liked")
+        return self
+
+    @property
+    def action(self) -> str:
+        if self.rating is not None:
+            return f"watched_{self.rating}"
+        return "watched_like" if self.liked else "watched_dislike"
 
 
 class WatchlistResult(BaseModel):

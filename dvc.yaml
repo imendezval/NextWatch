@@ -260,3 +260,69 @@ stages:
     metrics:
       - data/eval/metrics.json:
           cache: false
+
+  deck_tune:
+    cmd: python -m apps.eval.deck_eval tune
+    deps:
+      - apps/eval/deck_eval.py
+      - apps/eval/evaluate.py
+      - apps/eval/simulator.py
+      - apps/eval/metrics.py
+      - apps/eval/seed_lists.py
+      - apps/recsys/policy.py
+      - apps/recsys/items.py
+      - apps/recsys/baselines.py
+      - apps/recsys/knn.py
+      - apps/recsys/deck
+      - apps/features/io.py
+      - data/eval/interactions.parquet
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_collection.parquet
+      - data/curated/movie_crew.parquet
+      - data/curated/movie_cast.parquet
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+    params:
+      - eval
+      - deck
+      - deck_tune
+      - recsys
+      - features.weights
+    metrics:
+      - data/eval/deck_tuning.json:
+          cache: false
+
+  deck_report:
+    cmd: python -m apps.eval.deck_eval report
+    deps:
+      - apps/eval/deck_eval.py
+      - apps/eval/evaluate.py
+      - apps/eval/simulator.py
+      - apps/eval/metrics.py
+      - apps/eval/seed_lists.py
+      - apps/recsys/policy.py
+      - apps/recsys/items.py
+      - apps/recsys/baselines.py
+      - apps/recsys/knn.py
+      - apps/recsys/deck
+      - apps/features/io.py
+      - data/eval/interactions.parquet
+      - data/curated/catalog.parquet
+      - data/curated/movies.parquet
+      - data/curated/movie_genres.parquet
+      - data/curated/movie_collection.parquet
+      - data/curated/movie_crew.parquet
+      - data/curated/movie_cast.parquet
+      - data/features/item_vectors.npz
+      - data/features/manifest.json
+    params:
+      - eval
+      - deck
+      - deck_tune
+      - recsys
+      - features.weights
+    metrics:
+      - data/eval/deck_metrics.json:
+          cache: false

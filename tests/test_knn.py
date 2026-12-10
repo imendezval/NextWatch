@@ -70,6 +70,23 @@ def test_like_centroid_order() -> None:
     assert cards[1].score == pytest.approx(1 / np.sqrt(2), abs=1e-5)
 
 
+def test_superstar_is_weighted_like_a_like() -> None:
+    items, vec = _items(), _vectors()
+    fbs: list[list[tuple[int, Action]]] = [
+        [(1, Action.LIKE)],
+        [(1, Action.LIKE), (3, Action.WATCHLIST)],
+    ]
+    for fb in fbs:
+        star: list[tuple[int, Action]] = [
+            (m, Action.SUPERSTAR if a == Action.LIKE else a) for m, a in fb
+        ]
+        want = KnnPolicy(items, vec).next_cards(_state(fb), 10)
+        got = KnnPolicy(items, vec).next_cards(_state(star), 10)
+        assert got == want
+    assert KnnWeights().of(Action.SUPERSTAR) == KnnWeights().of(Action.LIKE)
+    assert KnnWeights(like=3.0).of(Action.SUPERSTAR) == 3.0
+
+
 def test_two_likes_centroid() -> None:
     p = KnnPolicy(_items(), _vectors())
     cards = p.next_cards(_state([(1, Action.LIKE), (3, Action.LIKE)]), 10)

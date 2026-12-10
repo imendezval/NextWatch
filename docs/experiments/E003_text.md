@@ -33,8 +33,10 @@ As E001: per-user time split from the simulator, `eval.cutoff_quantile` = 0.8. S
 <!-- METRICS:E003 -->
 | policy | history_yield | label_yield | watchlist_yield | recall@20 | ndcg@20 | ild | pop_pct | coverage |
 |---|---|---|---|---|---|---|---|---|
-| knn-tfidf | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
-| knn-embeddings | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R | pending M2.R |
+| knn-tfidf | 14.4 [13.3, 15.5] | 10.6 [9.9, 11.4] | 2.6 [2.4, 2.8] | 0.040 [0.035, 0.046] | 0.050 [0.045, 0.056] | 0.707 [0.705, 0.710] | 0.856 [0.852, 0.861] | 0.150 |
+| knn-embeddings | 14.0 [13.0, 15.1] | 10.4 [9.8, 11.2] | 2.6 [2.4, 2.8] | 0.035 [0.030, 0.041] | 0.046 [0.040, 0.052] | 0.715 [0.712, 0.717] | 0.853 [0.848, 0.857] | 0.149 |
+
+n = 605 users, ml-latest-small, seed 42, derived from MovieLens (research use only). Ranking-mode ild/pop_pct and hit rate are in data/eval/metrics.json.
 <!-- /METRICS:E003 -->
 
 Confidence intervals and per-cohort notes (by history size, by decade): pending M2.R. No harness metric has been computed or estimated here.

@@ -43,7 +43,7 @@ from apps.api.schemas import (
     WatchedRequest,
     WatchlistResult,
 )
-from apps.api.settings import Settings, get_settings
+from apps.api.settings import Settings, get_settings, validate_deck_policy
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -114,14 +114,14 @@ def _resolved_onboarding(
 def _log_impressions(
     session: Session,
     user_id: int,
-    shown: Sequence[tuple[int, float | None]],
-    source: str,
+    shown: Sequence[tuple[int, float | None, str]],
     policy_version: str,
     now: datetime,
 ) -> list[str]:
-    """One impressions row per shown card (position = index); returns their ids in order."""
+    """One impressions row per shown (movie_id, score, source) card (position = index);
+    returns their ids in order."""
     ids: list[str] = []
-    for position, (movie_id, score) in enumerate(shown):
+    for position, (movie_id, score, source) in enumerate(shown):
         impression_id = str(uuid.uuid4())
         session.add(
             Impression(
@@ -148,9 +148,12 @@ def _log_impressions(
 
 
 @router.get("/health")
-def health(catalog: CatalogDep) -> Health:
+def health(request: Request, catalog: CatalogDep) -> Health:
     return Health(
-        status="ok", catalog_size=len(catalog.ids), catalog_version=catalog.version
+        status="ok",
+        catalog_size=len(catalog.ids),
+        catalog_version=catalog.version,
+        deck_policy=request.app.state.deck_policy,
     )
 
 
@@ -204,6 +207,8 @@ def get_user(user_id: int, request: Request, session: SessionDep) -> UserDetail:
     counts = Counts(
         liked=count(UserItemState.preference == "like"),
         disliked=count(UserItemState.preference == "dislike"),
+        meh=count(UserItemState.preference == "meh"),
+        superstar=count(UserItemState.superstar.is_(True)),
         watchlist=count(UserItemState.on_watchlist.is_(True)),
         rated=count(UserItemState.action != "skip"),
     )
@@ -232,8 +237,7 @@ def get_onboarding(
     impression_ids = _log_impressions(
         session,
         user.user_id,
-        [(m, catalog.movies[m].vote_count) for m in pending],
-        onboarding.SOURCE,
+        [(m, catalog.movies[m].vote_count, onboarding.SOURCE) for m in pending],
         onboarding.POLICY_VERSION,
         now,
     )
@@ -300,22 +304,43 @@ def get_deck(
             select(UserItemState).where(UserItemState.user_id == user.user_id)
         )
     }
-    picks = deck.select_deck(
-        catalog.ids,
-        states,
-        user.user_id,
-        n,
-        now,
-        exclude=excluded,
-        resurface_days=settings.skip_resurface_days,
-        max_resurfaces=settings.skip_max_resurfaces,
-    )
-    impression_ids = _log_impressions(
-        session, user.user_id, picks, deck.SOURCE, deck.POLICY_VERSION, now
-    )
+    engine: deck.DeckEngine | None = request.app.state.deck_engine
+    shown: list[tuple[int, float | None, str]]
+    if engine is None:
+        shown = [
+            (m, score, deck.SOURCE)
+            for m, score in deck.select_deck(
+                catalog.ids,
+                states,
+                user.user_id,
+                n,
+                now,
+                exclude=excluded,
+                resurface_days=settings.skip_resurface_days,
+                max_resurfaces=settings.skip_max_resurfaces,
+            )
+        ]
+        policy_version = deck.POLICY_VERSION
+    else:
+        user_state = deck.to_user_state(
+            user.user_id,
+            engine.catalog_ids,
+            states,
+            now,
+            excluded,
+            settings.skip_resurface_days,
+            settings.skip_max_resurfaces,
+            engine.seed,
+        )
+        shown = [
+            (c.movie_id, c.score, c.source)
+            for c in engine.policy.next_cards(user_state, n)
+        ]
+        policy_version = engine.policy.name
+    impression_ids = _log_impressions(session, user.user_id, shown, policy_version, now)
     cards = [
         DeckCard(**catalog.movies[m].card(), impression_id=imp)
-        for (m, _), imp in zip(picks, impression_ids, strict=True)
+        for (m, _, _), imp in zip(shown, impression_ids, strict=True)
     ]
     session.commit()
     return DeckResponse(cards=cards)
@@ -343,12 +368,14 @@ def get_lists(
     session: SessionDep,
     catalog: CatalogDep,
     user: UserDep,
-    kind: Literal["liked", "disliked", "watchlist"],
+    kind: Literal["liked", "disliked", "meh", "superstar", "watchlist"],
     q: str = "",
 ) -> ListResponse:
     condition = {
         "liked": UserItemState.preference == "like",
         "disliked": UserItemState.preference == "dislike",
+        "meh": UserItemState.preference == "meh",
+        "superstar": UserItemState.superstar.is_(True),
         "watchlist": UserItemState.on_watchlist.is_(True),
     }[kind]
     rows = session.scalars(
@@ -402,9 +429,8 @@ def watchlist_watched(
     user: UserDep,
     now: NowDep,
 ) -> WatchlistResult:
-    action = "watched_like" if body.liked else "watched_dislike"
     return _watchlist_event(
-        session, user, catalog, now, movie_id, action, body.event_id
+        session, user, catalog, now, movie_id, body.action, body.event_id
     )
 
 
@@ -439,14 +465,24 @@ def create_app(
             f"Curated catalog not found in {curated_dir}/. Restore data/curated/ first "
             "(see the README), or set NEXTWATCH_CURATED_DIR."
         )
+    validate_deck_policy(settings.deck_policy)
     upgrade_db(settings.db_url)
     catalog = load_catalog(curated_dir)
+    deck_engine = (
+        deck.load_deck_engine(settings, curated_dir, catalog.ids)
+        if settings.deck_policy == "deck-v1"
+        else None
+    )
     engine = make_engine(settings.db_url)
 
     app = FastAPI(title="NextWatch")
     app.state.settings = settings
     app.state.clock = clock or _utc_now
     app.state.catalog = catalog
+    app.state.deck_engine = deck_engine
+    app.state.deck_policy = (
+        deck_engine.policy.name if deck_engine else deck.POLICY_VERSION
+    )
     app.state.onboarding_ids = onboarding.select_onboarding(catalog)
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)

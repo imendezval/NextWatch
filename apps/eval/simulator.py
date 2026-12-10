@@ -5,6 +5,7 @@ caller as `items.eligible_at(user.cutoff_ts)`; nothing after the cutoff may
 feed what a policy sees.
 
 Mapping (see `SimUser.label`):
+- rated before the cutoff, superstar_threshold set and rating >= it: superstar
 - rated before the cutoff, rating >= like_threshold: like
 - rated before the cutoff, rating <= dislike_threshold: dislike
 - rated before the cutoff, in between: seen_neutral (seen, no preference label)
@@ -29,6 +30,7 @@ class SimParams:
     like_threshold: float = 4.0
     dislike_threshold: float = 2.5
     cutoff_quantile: float = 0.8
+    superstar_threshold: float | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,8 @@ class SimUser:
         p = params or self.params
         rating = self.pre.get(movie_id)
         if rating is not None:
+            if p.superstar_threshold is not None and rating >= p.superstar_threshold:
+                return Action.SUPERSTAR
             if rating >= p.like_threshold:
                 return Action.LIKE
             if rating <= p.dislike_threshold:

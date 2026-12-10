@@ -19,6 +19,7 @@ from apps.api.db import make_engine, make_session_factory, rebuild_user_item_sta
 from apps.api.main import create_app
 from apps.api.models import Event, Impression, User, UserItemState
 from apps.api.settings import Settings
+from apps.recsys.policy import Action
 
 T0 = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 DAY = timedelta(days=1)
@@ -42,8 +43,11 @@ class Clock:
 
 @pytest.fixture
 def settings(tmp_path: Path, curated_dir: Path) -> Settings:
+    # These tests cover the Phase 4 random deck; deck-v1 is tested in test_api_deck_policy.py.
     return Settings(
-        db_url=f"sqlite:///{tmp_path / 'app' / 'nw.db'}", curated_dir=str(curated_dir)
+        db_url=f"sqlite:///{tmp_path / 'app' / 'nw.db'}",
+        curated_dir=str(curated_dir),
+        deck_policy="random-v0",
     )
 
 
@@ -152,6 +156,7 @@ def snapshot(session: Session) -> list[tuple[Any, ...]]:
             r.seen,
             r.preference,
             r.on_watchlist,
+            r.superstar,
             r.skip_count,
             r.last_skip_at,
             r.last_shown_at,
@@ -173,6 +178,7 @@ def test_health(client: TestClient, catalog: Catalog) -> None:
         "status": "ok",
         "catalog_size": len(catalog.ids),
         "catalog_version": catalog.version,
+        "deck_policy": "random-v0",
     }
 
 
@@ -214,7 +220,14 @@ def test_get_user_and_counts(client: TestClient, alice: Headers) -> None:
         "user_id": uid(alice),
         "display_name": "Alice",
         "onboarding_done": False,
-        "counts": {"liked": 0, "disliked": 0, "watchlist": 0, "rated": 0},
+        "counts": {
+            "liked": 0,
+            "disliked": 0,
+            "meh": 0,
+            "superstar": 0,
+            "watchlist": 0,
+            "rated": 0,
+        },
     }
     ids = eligible_ids(client, alice)
     a, b, c, d, e, f = sorted(ids)[:6]
@@ -226,7 +239,14 @@ def test_get_user_and_counts(client: TestClient, alice: Headers) -> None:
     send(client, alice, f, "skip")
     counts = client.get(f"/users/{uid(alice)}").json()["counts"]
     # skip is not "rated"; not_for_me is.
-    assert counts == {"liked": 2, "disliked": 1, "watchlist": 1, "rated": 5}
+    assert counts == {
+        "liked": 2,
+        "disliked": 1,
+        "meh": 0,
+        "superstar": 0,
+        "watchlist": 1,
+        "rated": 5,
+    }
 
 
 def test_get_user_unknown_404(client: TestClient) -> None:
@@ -641,7 +661,14 @@ def test_undo_and_supersede_validation(
 
 
 @pytest.mark.parametrize(
-    "action", ["watched_like", "watched_dislike", "watchlist_remove"]
+    "action",
+    [
+        "watched_like",
+        "watched_dislike",
+        "watched_meh",
+        "watched_superstar",
+        "watchlist_remove",
+    ],
 )
 def test_watchlist_only_actions_need_the_watchlist(
     client: TestClient, alice: Headers, action: str
@@ -806,6 +833,7 @@ def test_skip_deadline_follows_settings(
         curated_dir=str(curated_dir),
         skip_resurface_days=2,
         skip_max_resurfaces=0,
+        deck_policy="random-v0",
     )
     c = TestClient(create_app(custom, clock))
     h = new_user(c, "Cleo")
@@ -839,6 +867,7 @@ def test_lists_filter_search_and_order(
         "seen",
         "preference",
         "on_watchlist",
+        "superstar",
         "updated_at",
     }
     assert item["state"]["updated_at"].startswith("2026-06-01T12:03:00")
@@ -884,6 +913,8 @@ def test_user_isolation(client: TestClient, alice: Headers, bob: Headers) -> Non
     assert client.get(f"/users/{uid(bob)}").json()["counts"] == {
         "liked": 0,
         "disliked": 0,
+        "meh": 0,
+        "superstar": 0,
         "watchlist": 0,
         "rated": 0,
     }
@@ -984,6 +1015,164 @@ def test_watchlist_rest_error_paths(
     assert list_ids(client, alice, "watchlist") == [b]
 
 
+# --- meh and superstar ------------------------------------------------------------------------
+
+
+def test_meh_and_superstar_events_lists_and_counts(
+    client: TestClient, session: Session, alice: Headers
+) -> None:
+    a, b, c, d = sorted(eligible_ids(client, alice))[:4]
+    send(client, alice, a, "meh")
+    send(client, alice, b, "superstar")
+    send(client, alice, c, "like")
+    send(client, alice, d, "dislike")
+    assert list_ids(client, alice, "meh") == [a]
+    assert list_ids(client, alice, "superstar") == [b]
+    # A superstar is a like: it is in the liked list too, a meh is not.
+    assert set(list_ids(client, alice, "liked")) == {b, c}
+    assert list_ids(client, alice, "disliked") == [d]
+    counts = client.get(f"/users/{uid(alice)}").json()["counts"]
+    assert counts == {
+        "liked": 2,
+        "disliked": 1,
+        "meh": 1,
+        "superstar": 1,
+        "watchlist": 0,
+        "rated": 4,
+    }
+    items = client.get("/lists", params={"kind": "superstar"}, headers=alice).json()
+    assert items["items"][0]["state"]["superstar"] is True
+    assert items["items"][0]["state"]["preference"] == "like"
+    meh_state = client.get("/lists", params={"kind": "meh"}, headers=alice).json()
+    assert meh_state["items"][0]["state"]["superstar"] is False
+    assert meh_state["items"][0]["state"]["preference"] == "meh"
+    # Rated films never return to the deck.
+    assert {a, b, c, d}.isdisjoint(eligible_ids(client, alice))
+    row = state_row(session, uid(alice), b)
+    assert row is not None and row.superstar is True
+
+
+def test_rerate_like_removes_star_and_undo_restores_it(
+    client: TestClient, session: Session, alice: Headers
+) -> None:
+    movie = sorted(eligible_ids(client, alice))[0]
+    star = send(client, alice, movie, "superstar")
+    rerate = send(client, alice, movie, "like", supersedes_event_id=star)
+    assert list_ids(client, alice, "superstar") == []
+    assert list_ids(client, alice, "liked") == [movie]
+    row = state_row(session, uid(alice), movie)
+    assert row is not None and row.superstar is False
+    send(client, alice, movie, "undo", supersedes_event_id=rerate)
+    assert list_ids(client, alice, "superstar") == [movie]
+    row = state_row(session, uid(alice), movie)
+    assert row is not None and row.superstar is True
+    # Re-rate to meh through the detail sheet: leaves liked and superstar.
+    send(client, alice, movie, "meh", supersedes_event_id=rerate)
+    assert list_ids(client, alice, "meh") == [movie]
+    assert list_ids(client, alice, "liked") == []
+    assert list_ids(client, alice, "superstar") == []
+
+
+def test_watched_rest_with_rating(client: TestClient, alice: Headers) -> None:
+    a, b, c, d, e = sorted(eligible_ids(client, alice))[:5]
+    for movie in (a, b, c, d, e):
+        send(client, alice, movie, "watchlist")
+
+    def watched(movie: int, body: dict[str, Any]) -> dict[str, Any]:
+        r = client.post(f"/watchlist/{movie}/watched", json=body, headers=alice)
+        assert r.status_code == 200, r.text
+        result: dict[str, Any] = r.json()["state"]
+        return result
+
+    star = watched(a, {"rating": "superstar"})
+    assert (star["action"], star["preference"], star["superstar"]) == (
+        "watched_superstar",
+        "like",
+        True,
+    )
+    assert star["on_watchlist"] is False and star["seen"] == "yes"
+    meh = watched(b, {"rating": "meh"})
+    assert (meh["action"], meh["preference"], meh["superstar"]) == (
+        "watched_meh",
+        "meh",
+        False,
+    )
+    assert watched(c, {"rating": "like"})["action"] == "watched_like"
+    assert watched(d, {"rating": "dislike"})["action"] == "watched_dislike"
+    legacy = watched(e, {"liked": False})  # old clients keep working
+    assert legacy["action"] == "watched_dislike"
+    assert list_ids(client, alice, "superstar") == [a]
+    assert list_ids(client, alice, "meh") == [b]
+    assert set(list_ids(client, alice, "liked")) == {a, c}
+    assert set(list_ids(client, alice, "disliked")) == {d, e}
+    assert list_ids(client, alice, "watchlist") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"rating": None, "liked": None},
+        {"rating": "meh", "liked": True},
+        {"rating": "bogus"},
+    ],
+)
+def test_watched_rest_needs_exactly_one_of_rating_or_liked(
+    client: TestClient, alice: Headers, body: dict[str, Any]
+) -> None:
+    movie = sorted(eligible_ids(client, alice))[0]
+    send(client, alice, movie, "watchlist")
+    r = client.post(f"/watchlist/{movie}/watched", json=body, headers=alice)
+    assert r.status_code == 422
+    assert list_ids(client, alice, "watchlist") == [movie]
+
+
+def test_watched_rest_rating_off_watchlist_is_409(
+    client: TestClient, alice: Headers
+) -> None:
+    movie = sorted(eligible_ids(client, alice))[0]
+    r = client.post(
+        f"/watchlist/{movie}/watched", json={"rating": "meh"}, headers=alice
+    )
+    assert r.status_code == 409
+
+
+def test_onboarding_meh_resolves_and_superstar_counts_as_liked_genre(
+    client: TestClient, alice: Headers, catalog: Catalog
+) -> None:
+    body = client.get("/onboarding", headers=alice).json()
+    first, second = body["cards"][0]["movie_id"], body["cards"][1]["movie_id"]
+    send(client, alice, first, "meh")
+    send(client, alice, second, "superstar")
+    after = client.get("/onboarding", headers=alice).json()
+    assert after["resolved"] == 2
+    assert first not in {c["movie_id"] for c in after["cards"]}
+    genres = {g["genre"]: g["count"] for g in after["liked_genres"]}
+    assert genres == dict.fromkeys(catalog.movies[second].card()["genres"], 1)
+
+
+def test_deck_adapter_reads_real_superstar_and_meh_rows(
+    client: TestClient, session: Session, alice: Headers
+) -> None:
+    a, b, c = sorted(eligible_ids(client, alice))[:3]
+    send(client, alice, a, "superstar")
+    send(client, alice, b, "meh")
+    send(client, alice, c, "like")
+    session.expire_all()
+    rows = {
+        r.movie_id: r
+        for r in session.scalars(
+            select(UserItemState).where(UserItemState.user_id == uid(alice))
+        )
+    }
+    state = deck.to_user_state(uid(alice), [a, b, c], rows, T0, set(), 30, 2, seed=1)
+    assert dict(state.feedback) == {
+        a: Action.SUPERSTAR,
+        b: Action.SEEN_NEUTRAL,
+        c: Action.LIKE,
+    }
+
+
 # --- rebuild equality -------------------------------------------------------------------------
 
 
@@ -1073,7 +1262,15 @@ def test_static_served_when_present(
 
 
 @pytest.mark.parametrize(
-    "action", ["skip", "watched_like", "watched_dislike", "watchlist_remove"]
+    "action",
+    [
+        "skip",
+        "watched_like",
+        "watched_dislike",
+        "watched_meh",
+        "watched_superstar",
+        "watchlist_remove",
+    ],
 )
 def test_supersedes_only_allowed_for_rerate_actions(
     client: TestClient, session: Session, alice: Headers, action: str

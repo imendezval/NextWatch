@@ -21,19 +21,24 @@ from typing import Any
 import pandas as pd
 import pytest
 import uvicorn
-from playwright.sync_api import ConsoleMessage, Page, ViewportSize, expect
+from playwright.sync_api import ConsoleMessage, FloatRect, Page, ViewportSize, expect
 
 from apps.api.main import create_app
 from apps.api.settings import Settings
 
 pytestmark = pytest.mark.ui
+SHOTS = os.environ.get(
+    "NEXTWATCH_SHOTS"
+)  # set to a directory to also save review screenshots
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "m4_2" / "catalog.json"
 SYSTEM_CHROMIUM = Path("/opt/pw-browsers/chromium")
 
 
 @pytest.fixture(scope="session")
-def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[str, Any]:
+def browser_type_launch_args(
+    browser_type_launch_args: dict[str, Any],
+) -> dict[str, Any]:
     args = dict(browser_type_launch_args)
     explicit = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
     path = explicit or (str(SYSTEM_CHROMIUM) if SYSTEM_CHROMIUM.exists() else None)
@@ -41,6 +46,11 @@ def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[s
         args["executable_path"] = path
         args["args"] = [*args.get("args", []), "--no-sandbox"]
     return args
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args: dict[str, Any]) -> dict[str, Any]:
+    return {**browser_context_args, "device_scale_factor": 2}
 
 
 def _write_curated(out: Path) -> None:
@@ -67,7 +77,9 @@ def _write_curated(out: Path) -> None:
                 "overview": [m["overview"] for m in films],
                 "release_date": [m["release_date"] for m in films],
                 "runtime": pd.array([m["runtime"] for m in films], dtype="float64"),
-                "vote_count": pd.array([m["vote_count"] for m in films], dtype="float64"),
+                "vote_count": pd.array(
+                    [m["vote_count"] for m in films], dtype="float64"
+                ),
                 "poster_path": [m["poster_path"] for m in films],
             }
         ),
@@ -135,14 +147,18 @@ def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     root = tmp_path_factory.mktemp("ui_smoke")
     curated = root / "curated"
     _write_curated(curated)
-    settings = Settings(db_url=f"sqlite:///{root / 'nextwatch.db'}", curated_dir=str(curated))
+    settings = Settings(
+        db_url=f"sqlite:///{root / 'nextwatch.db'}", curated_dir=str(curated)
+    )
     app = create_app(settings)
 
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread = threading.Thread(
+        target=server.run, kwargs={"sockets": [sock]}, daemon=True
+    )
     thread.start()
 
     base = f"http://127.0.0.1:{port}"
@@ -216,11 +232,17 @@ def test_onboarding_swipe_persist_undo(
     page.get_by_test_id("start-onboarding").click()
     expect(page.get_by_test_id("screen-onboard")).to_be_visible()
     _count_is(page, 0)
-    user_id = int(page.evaluate("() => JSON.parse(localStorage.getItem('nextwatch.user')).user_id"))
+    user_id = int(
+        page.evaluate(
+            "() => JSON.parse(localStorage.getItem('nextwatch.user')).user_id"
+        )
+    )
 
     # swipe five cards: like, dislike, watchlist, not_for_me, skip
     seen: list[int] = []
-    for n, key in enumerate(["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "s"], start=1):
+    for n, key in enumerate(
+        ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "s"], start=1
+    ):
         seen.append(_top_id(page))
         page.keyboard.press(key)
         _count_is(page, n)
@@ -259,4 +281,208 @@ def test_onboarding_swipe_persist_undo(
     _wait_queue_empty(page)
     assert _api(live_server, "/onboarding", user_id)["resolved"] == 3
 
+    assert errors == []
+
+
+def _post(base: str, path: str, user_id: int) -> None:
+    req = urllib.request.Request(
+        f"{base}{path}", method="POST", headers={"X-User-Id": str(user_id)}
+    )
+    with urllib.request.urlopen(req, timeout=5):
+        pass
+
+
+def _shot(page: Page, name: str) -> None:
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        page.wait_for_timeout(500)  # let the sheet / card animations settle
+        page.screenshot(path=str(Path(SHOTS) / name))
+
+
+def _box(page: Page, test_id: str) -> FloatRect:
+    box = page.get_by_test_id(test_id).bounding_box()
+    assert box is not None, test_id
+    return box
+
+
+def _overlap(a: FloatRect, b: FloatRect) -> bool:
+    return not (
+        a["x"] + a["width"] <= b["x"]
+        or b["x"] + b["width"] <= a["x"]
+        or a["y"] + a["height"] <= b["y"]
+        or b["y"] + b["height"] <= a["y"]
+    )
+
+
+def _states(base: str, kind: str, user_id: int) -> dict[int, dict[str, Any]]:
+    items = _api(base, f"/lists?kind={kind}", user_id)["items"]
+    return {i["movie_id"]: i["state"] for i in items}
+
+
+def test_meh_and_superstar(page: Page, live_server: str) -> None:
+    errors: list[str] = []
+    page.on(
+        "console",
+        lambda m: (
+            errors.append(m.text)
+            if m.type == "error" and "Failed to load resource" not in m.text
+            else None
+        ),
+    )
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.route("**/image.tmdb.org/**", lambda route: route.abort())
+    page.set_viewport_size(ViewportSize(width=390, height=844))
+
+    page.goto(live_server)
+    page.get_by_test_id("go-signin").click()
+    page.get_by_test_id("name-input").fill(f"Tester{uuid.uuid4().hex[:8]}")
+    page.get_by_test_id("signin-submit").click()
+    page.get_by_test_id("start-onboarding").click()
+    expect(page.get_by_test_id("screen-onboard")).to_be_visible()
+    _count_is(page, 0)
+    uid = int(
+        page.evaluate(
+            "() => JSON.parse(localStorage.getItem('nextwatch.user')).user_id"
+        )
+    )
+
+    # layout at 390x844: star in the card's top-right quadrant, Meh pill and Skip clear of everything
+    _top_id(page)
+    card, star = _box(page, "card"), _box(page, "act-superstar")
+    meh, skip = _box(page, "act-meh"), _box(page, "act-skip")
+    assert star["x"] >= card["x"] + card["width"] / 2
+    assert star["y"] + star["height"] <= card["y"] + card["height"] / 2
+    assert star["x"] + star["width"] <= card["x"] + card["width"]
+    four = [
+        _box(page, f"act-{a}") for a in ("dislike", "not_for_me", "watchlist", "like")
+    ]
+    deck = page.locator("#obDeck").bounding_box()
+    assert deck is not None
+    assert not _overlap(meh, skip)
+    assert not any(_overlap(r, b) for r in (meh, skip) for b in four)
+    assert abs((meh["x"] + meh["width"] / 2) - 195) <= 2  # pill centred
+    assert 0 <= deck["x"] + deck["width"] - (skip["x"] + skip["width"]) <= 40
+    for r in (meh, skip, *four):
+        assert 0 <= r["x"] and r["x"] + r["width"] <= 390
+        assert r["y"] + r["height"] <= 844
+    assert page.evaluate("() => document.documentElement.scrollWidth") <= 390
+    _shot(page, "02_onboarding.png")
+
+    # the star is front-only: hidden on the flipped back
+    page.keyboard.press("Space")
+    expect(page.get_by_test_id("act-superstar")).to_be_hidden()
+    page.keyboard.press("Space")
+    expect(page.get_by_test_id("act-superstar")).to_be_visible()
+
+    # star tap = like + superstar; undo restores the card
+    a = _top_id(page)
+    page.get_by_test_id("act-superstar").click()
+    _count_is(page, 1)
+    _wait_queue_empty(page)
+    assert _states(live_server, "liked", uid)[a]["superstar"] is True
+    assert _states(live_server, "liked", uid)[a]["preference"] == "like"
+    page.get_by_test_id("undo").click()
+    _count_is(page, 0)
+    assert _top_id(page) == a
+    _wait_queue_empty(page)
+    assert _states(live_server, "superstar", uid) == {}
+    page.get_by_test_id("act-superstar").click()
+    _count_is(page, 1)
+
+    # Meh pill, then keyboard M and F
+    b = _top_id(page)
+    page.get_by_test_id("act-meh").click()
+    _count_is(page, 2)
+    c = _top_id(page)
+    page.keyboard.press("m")
+    _count_is(page, 3)
+    d = _top_id(page)
+    page.keyboard.press("f")
+    _count_is(page, 4)
+    _wait_queue_empty(page)
+    assert {b, c} == set(_states(live_server, "meh", uid))
+    assert all(
+        s["preference"] == "meh" for s in _states(live_server, "meh", uid).values()
+    )
+    assert {a, d} == set(_states(live_server, "superstar", uid))
+    assert {a, d} == set(
+        _states(live_server, "liked", uid)
+    )  # superstars count as liked
+
+    # finish onboarding and go to Tonight: plain like, a watchlist film, a superstar from the Tonight deck
+    _post(live_server, "/onboarding/complete", uid)
+    page.reload()
+    expect(page.get_by_test_id("screen-home")).to_be_visible()
+    e = _top_id(page)
+    page.keyboard.press("ArrowRight")
+    expect(page.get_by_test_id("card")).not_to_have_attribute("data-movie-id", str(e))
+    w = _top_id(page)
+    page.keyboard.press("ArrowUp")
+    expect(page.get_by_test_id("card")).not_to_have_attribute("data-movie-id", str(w))
+    _top_id(page)
+    expect(page.locator("#toast")).not_to_have_class(re.compile(r"\bon\b"))
+    _shot(page, "01_deck.png")
+    f = _top_id(page)
+    page.get_by_test_id("act-superstar").click()
+    expect(page.get_by_test_id("card")).not_to_have_attribute("data-movie-id", str(f))
+    _wait_queue_empty(page)
+    assert _states(live_server, "superstar", uid).keys() == {a, d, f}
+
+    # Watchlist tab: Meh list
+    page.get_by_test_id("tab-watch").click()
+    page.get_by_test_id("seg-meh").click()
+    expect(page.get_by_test_id("list-item")).to_have_count(2)
+    expect(
+        page.locator(f'[data-testid="list-item"][data-movie-id="{b}"]')
+    ).to_be_visible()
+    _shot(page, "05_meh_list.png")
+
+    # Liked list: the badge sits on the superstars only; "★ only" filters
+    page.get_by_test_id("seg-liked").click()
+    expect(page.get_by_test_id("list-item")).to_have_count(4)  # a, d, f stars + e
+    expect(page.get_by_test_id("badge-superstar")).to_have_count(3)
+    expect(
+        page.locator(f'[data-movie-id="{e}"] [data-testid="badge-superstar"]')
+    ).to_have_count(0)
+    _shot(page, "04_liked_list.png")
+    page.get_by_test_id("star-only").click()
+    expect(page.get_by_test_id("list-item")).to_have_count(3)
+    expect(
+        page.locator(f'[data-testid="list-item"][data-movie-id="{e}"]')
+    ).to_have_count(0)
+    _shot(page, "07_star_only.png")
+    page.get_by_test_id("star-only").click()
+    expect(page.get_by_test_id("list-item")).to_have_count(4)
+
+    # movie sheet on a rated film: Meh and Loved it options, superstar pressed
+    page.locator(f'[data-testid="list-item"][data-movie-id="{a}"]').click()
+    expect(page.get_by_test_id("sheet-superstar")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(page.get_by_test_id("sheet-like")).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_test_id("sheet-meh")).to_have_attribute("aria-pressed", "false")
+    _shot(page, "03_sheet.png")
+    page.get_by_test_id("sheet-meh").click()  # re-rate superstar -> meh
+    expect(page.get_by_test_id("sheet-meh")).to_have_attribute("aria-pressed", "true")
+    page.get_by_test_id("sheet-close").click()
+    _wait_queue_empty(page)
+    assert _states(live_server, "meh", uid).keys() == {a, b, c}
+    assert a not in _states(live_server, "superstar", uid)
+
+    # a watchlist film marked Meh via the sheet leaves the watchlist
+    page.get_by_test_id("seg-watchlist").click()
+    page.locator(f'[data-testid="list-item"][data-movie-id="{w}"]').click()
+    expect(page.get_by_test_id("sheet-watched_superstar")).to_be_visible()
+    _shot(page, "06_sheet_watched.png")
+    page.get_by_test_id("sheet-watched_meh").click()
+    expect(page.get_by_test_id("list-item")).to_have_count(0)
+    _wait_queue_empty(page)
+    assert _states(live_server, "watchlist", uid) == {}
+    assert _states(live_server, "meh", uid)[w]["preference"] == "meh"
+
+    # settings counts include meh and the star count
+    page.get_by_test_id("tab-settings").click()
+    expect(page.get_by_test_id("counts")).to_have_text(
+        re.compile(r"liked \(2 ★\) · 4 meh")
+    )
     assert errors == []
